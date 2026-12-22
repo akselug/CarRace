@@ -1,0 +1,28 @@
+{
+  "name": "carrace",
+  "version": "1.0.0",
+  "description": "Apex Rush • 3B arcade yarışı",
+  "scripts": {
+    "test": "npm run build && node tests/run.mjs",
+    "build": "node build.mjs",
+    "start": "npm run build && python3 -m http.server 8080 --bind 127.0.0.1",
+    "phone": "npm run build && node phone.mjs",
+    "test:finish": "npm run build && node tests/run.mjs finish",
+    "test:street": "npm run build && node tests/run.mjs street city",
+    "test:chase": "npm run build && node tests/run.mjs chase city"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "@fontsource/racing-sans-one": "^5.3.1",
+    "peerjs": "^1.5.5",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "playwright": "^1.66.1",
+    "prettier": "^3.10.3"
+  },
+  "type": "module",
+  "private": true
+}

@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+    <meta name="theme-color" content="#0b0c18" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Apex Rush" />
+    <link rel="apple-touch-icon" href="icon.png" />
+    <title>Apex Rush • Arcade Yarış</title>
+    <style>
+      /*styles*/
+    </style>
+  </head>
+  <body>
+    <canvas id="screen"></canvas>
+    <svg style="display: none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <symbol id="left" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" /></symbol>
+        <symbol id="right" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7" /></symbol>
+        <symbol id="go" viewBox="0 0 32 24">
+          <path d="m2 3 8 9-8 9M14 3l8 9-8 9" stroke-width="4" stroke-linecap="square" />
+        </symbol>
+        <symbol id="flag" viewBox="0 0 24 24"><path d="M4 22V4c5-5 10 4 16 0v11c-6 4-11-5-16 0" /></symbol>
+        <symbol id="road" viewBox="0 0 24 24"><path d="M3 21 8 3m13 18L16 3m-4 1v2m0 4v3m0 4v4" /></symbol>
+        <symbol id="users" viewBox="0 0 24 24">
+          <circle cx="9" cy="8" r="4" />
+          <path d="M2 20c0-8 14-8 14 0m0-16a4 4 0 0 1 0 8m2 3q4 1 4 5" />
+        </symbol>
+        <symbol id="sound" viewBox="0 0 24 24">
+          <path d="M3 9h4l5-5v16l-5-5H3Zm13-1q4 4 0 8m3-11q7 7 0 14" />
+        </symbol>
+        <symbol id="muted" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3Zm13 1 5 5m0-5-5 5" /></symbol>
+        <symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" /></symbol>
+        <symbol id="shrink" viewBox="0 0 24 24"><path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5" /></symbol>
+        <symbol id="cup" viewBox="0 0 24 24">
+          <path d="M6 3h12v5c0 11-12 11-12 0V3Zm0 2H2q0 6 5 6m11-6h4q0 6-5 6m-5 5v5m-5 0h10" />
+        </symbol>
+        <symbol id="bolt" viewBox="0 0 24 24">
+          <path stroke="none" fill="currentColor" d="M11 1h8l-6 9h6L6 24l3-10H4Z" />
+        </symbol>
+        <symbol id="pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke-width="4" /></symbol>
+        <symbol id="camera" viewBox="0 0 24 24">
+          <path d="M2 7h5l2-3h6l2 3h5v13H2Z" />
+          <circle cx="12" cy="13" r="4" />
+        </symbol>
+      </defs>
+    </svg>
+    <main id="menu">
+      <div class="brand"><i></i>APEX<span>RUSH</span></div>
+      <section class="selection">
+        <div class="picker">
+          <button id="prev" class="icon" aria-label="Önceki pist">
+            <svg><use href="#left" /></svg>
+          </button>
+          <strong>PİST <b id="trackNo">01</b> <em id="trackTotal"></em></strong>
+          <button id="next" class="icon" aria-label="Sonraki pist">
+            <svg><use href="#right" /></svg>
+          </button>
+        </div>
+        <h1 id="name">SAHİL<br />HATTI</h1>
+        <div class="stats">
+          <span
+            ><svg><use href="#road" /></svg><b id="length"></b
+          ></span>
+          <span
+            ><svg><use href="#flag" /></svg>2 tur</span
+          >
+          <span
+            ><svg><use href="#users" /></svg><span id="field">6 pilot</span></span
+          >
+        </div>
+        <button class="primary" id="start">
+          <span>YARIŞA BAŞLA</span><svg><use href="#go" /></svg>
+        </button>
+        <button id="chase">
+          <span><i></i>POLİSTEN KAÇ</span><small>AÇIK DÜNYA</small>
+        </button>
+        <button id="friends"><span>ARKADAŞLARLA OYNA</span><small>ODA KUR</small></button>
+        <div class="record">
+          <svg><use href="#cup" /></svg>En iyi süre <b id="best"></b>
+        </div>
+      </section>
+      <div class="colors">
+        <small>ARAÇ RENGİ</small>
+        <div id="swatches"></div>
+      </div>
+      <footer id="keyHints"></footer>
+      <footer id="phoneHint">Otomatik gaz &nbsp; • &nbsp; Dokunmatik direksiyon</footer>
+    </main>
+    <div class="tools">
+      <button class="icon" id="soundBtn" title="Ses (M)" aria-label="Sesi aç veya kapat">
+        <svg><use href="#sound" /></svg>
+      </button>
+      <button class="icon" id="fullBtn" title="Tam ekran (F)" aria-label="Tam ekran">
+        <svg><use href="#expand" /></svg>
+      </button>
+    </div>
+    <section id="hud" hidden>
+      <canvas id="streak"></canvas>
+      <div id="warning"></div>
+      <div id="damage"></div>
+      <div id="wanted">
+        <div id="stars"><span>★</span><span>★</span><span>★</span><span>★</span><span>★</span></div>
+        <div id="pursuit"><strong id="status"></strong><b id="heatValue"></b></div>
+        <div id="heatLine"><i id="heat"></i></div>
+        <div id="pursuitStats"><span id="points"></span> PUAN <em>◆</em> <span id="loot"></span></div>
+      </div>
+      <div class="timing">
+        <div>
+          <small>SIRA</small><b><span id="rank"></span><em id="rivals">/6</em></b>
+        </div>
+        <div>
+          <small>TUR</small><b><span id="lap"></span><em>/2</em></b>
+        </div>
+        <div><small>SÜRE</small><b id="timer"></b></div>
+      </div>
+      <div id="delta" hidden></div>
+      <div id="raceTools">
+        <button id="cameraBtn" class="icon" aria-label="Kamera değiştir">
+          <svg><use href="#camera" /></svg>
+        </button>
+        <button id="pauseBtn" class="icon" aria-label="Duraklat">
+          <svg><use href="#pause" /></svg>
+        </button>
+      </div>
+      <button id="vehicle" hidden></button>
+      <button id="gun" data-k="KeyX">ATEŞ</button>
+      <div id="sight" hidden><i></i></div>
+      <div id="combat" hidden>
+        <div id="aim"><i></i><b></b></div>
+        <div id="kit">
+          <div id="mag"><span id="magLabel">TABANCA</span><b id="ammo">12</b> / 12</div>
+          <div class="bar vital" id="footLife"></div>
+          <div class="bar hull" id="footHull"></div>
+          <div id="kitCount"></div>
+        </div>
+        <div id="walkHelp">
+          Fare Nişan　 Sol tık Ateş　 Sağ tık Yakınlaş　 C Siper　 H İğne　 R Şarjör　 Q Hedefe dön
+        </div>
+        <div id="coverTag" hidden>SİPERDESİN</div>
+        <div id="hand">
+          <div id="stick"><i></i></div>
+          <button data-k="KeyC">SİPER</button>
+          <button data-k="KeyH">İĞNE</button>
+          <button data-k="KeyQ">HEDEF</button>
+          <button data-k="Space">ATEŞ</button>
+        </div>
+      </div>
+      <div id="zone"></div>
+      <div id="chaseHint" hidden></div>
+      <button id="rear" class="icon" title="Arkaya bak (R)" aria-label="Arkaya bak">
+        <svg viewBox="0 0 24 24"><path d="M2 10q0-3 4-3h12q4 0 4 3l-1 5H3Zm10-3V4m-2 15h4" /></svg>
+      </button>
+      <canvas id="map" width="380" height="380"></canvas>
+      <div class="gauge">
+        <div id="recovery" hidden></div>
+        <div><b id="speed"></b> <small>KM/SA</small></div>
+        <div id="rev">
+          <span id="gear">1</span>
+          <div><i id="rpm"></i></div>
+        </div>
+        <div class="nitro">
+          <svg><use href="#bolt" /></svg>
+          <div><i id="fuel"></i></div>
+        </div>
+        <div class="bar hull" id="carHull"></div>
+        <div class="bar vital" id="carLife"></div>
+        <div id="carGun"></div>
+      </div>
+      <div id="count"></div>
+      <div id="toast"></div>
+      <button id="unstick" hidden>YOLA DÖN</button>
+      <div id="skill" hidden><strong id="skillText"></strong><i id="skillTime"></i></div>
+      <div id="touch">
+        <div>
+          <button data-k="ArrowLeft" aria-label="Sola">
+            <svg><use href="#left" /></svg></button
+          ><button data-k="ArrowRight" aria-label="Sağa">
+            <svg><use href="#right" /></svg>
+          </button>
+        </div>
+        <div>
+          <button data-k="ArrowDown">FREN</button><button data-k="Space">DRİFT</button
+          ><button data-k="ShiftLeft" aria-label="Nitro">
+            <svg><use href="#bolt" /></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+    <section id="atlas" hidden>
+      <h2>ŞEHİR HARİTASI</h2>
+      <canvas width="380" height="380" id="overview"></canvas>
+      <div><b>▲</b> Sen &nbsp; <span>●</span> Polis &nbsp; <em>◆</em> Paket</div>
+      <button class="primary" id="closeMap">SÜRÜŞE DÖN</button>
+    </section>
+    <section id="room" hidden>
+      <div class="pop">
+        <h2 id="roomTitle"></h2>
+        <div id="roomEntry">
+          <label>ADIN <input id="nick" maxlength="12" autocomplete="off" spellcheck="false" /></label>
+          <button class="primary" id="openRoom">ODA KUR</button>
+          <div class="join">
+            <input
+              id="codeIn"
+              placeholder="ODA KODU"
+              aria-label="Oda kodu"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+            /><button class="secondary" id="joinRoom">KATIL</button>
+          </div>
+        </div>
+        <div id="roomInside" hidden>
+          <strong id="roomCode"></strong>
+          <button class="secondary" id="copyLink"></button>
+          <div id="roomList"></div>
+          <div class="pickTrack">
+            <button id="roomPrev" class="icon" aria-label="Önceki pist">
+              <svg><use href="#left" /></svg></button
+            ><b id="roomTrack"></b
+            ><button id="roomNext" class="icon" aria-label="Sonraki pist">
+              <svg><use href="#right" /></svg>
+            </button>
+          </div>
+          <button id="roomFill" aria-pressed="true">Boş yerlere bot koy</button>
+          <button class="primary" id="roomGo">YARIŞI BAŞLAT</button>
+        </div>
+        <p id="roomNote" role="status"></p>
+        <button class="secondary" id="roomBack"></button>
+      </div>
+    </section>
+    <section id="dialog" hidden>
+      <div class="pop">
+        <small id="subtitle"></small>
+        <h2 id="headline"></h2>
+        <div id="results"></div>
+        <label id="sense" hidden
+          >FARE HASSASİYETİ <input id="senseRange" type="range" min="0.3" max="2.5" step="0.05" /><b
+            id="senseValue"
+          ></b
+        ></label>
+        <button class="primary" id="resume">DEVAM ET</button>
+        <button id="roam" class="secondary" hidden>SERBEST SÜR</button>
+        <button id="restart" class="secondary">TEKRAR YARIŞ</button>
+        <button id="gather" class="secondary" hidden>HERKESİ ODAYA DÖNDÜR</button>
+        <button id="home" class="secondary">ANA MENÜ</button>
+      </div>
+    </section>
+    <div id="error" hidden></div>
+    <script>
+      /*game*/
+    </script>
+  </body>
+</html>
