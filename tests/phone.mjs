@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { browse } from './page.mjs'
-import { lock, sideways, wheel } from '../src/tilt.js'
+import { grip, lock, sideways, wheel } from '../src/tilt.js'
+import { tidyLayout } from '../src/pad.js'
 
 // Steering angle from the sensor, for each way of holding the phone.
 const near = (a, b) => assert.ok(Math.abs(a - b) < 0.01, a + ' is not ' + b)
@@ -12,6 +13,20 @@ assert.ok(wheel(-20, -60, 90) < -5, 'and the other way steers left')
 assert.ok(wheel(20, -60, 90) > 5, 'sideways: turning clockwise steers right')
 assert.equal(wheel(0, 0, 0), null)
 assert.equal(lock(2), 0)
+assert.ok(lock(15, 2) > lock(15) * 1.9, 'the sensitivity slider works')
+// How the phone is held, whatever the screen does.
+assert.equal(grip(60, 0), 0)
+assert.equal(grip(5, -70), 90)
+assert.equal(grip(5, 70), 270)
+assert.equal(grip(2, 3), null, 'flat on a table')
+assert.equal(grip(40, -45), null, 'halfway')
+// Stored layouts can be old or damaged.
+assert.deepEqual(tidyLayout({ size: 'x', gas: 1, wide: { ArrowDown: [9, 'a'], '<b>': [0, 0], Space: 3 } }), {
+  size: 1,
+  gas: false,
+  tall: {},
+  wide: { ArrowDown: [1, 0] },
+})
 assert.equal(lock(60), 0.99)
 assert.ok(lock(-15) < -0.1 && lock(-15) > -0.6)
 assert.equal(
@@ -111,6 +126,31 @@ await browse(async ({ open }) => {
   assert.ok(pauseAt.y > 700 && pauseAt.x > 290, 'the page kept its angle to the player')
   await shot('turned')
   await page.tap('#pauseBtn')
+  await page.evaluate(() => (pose = [60, 0]))
+  await page.waitForFunction(() => !document.body.style.transform)
+  await page.waitForTimeout(100)
+
+  // With the rotation lock on, the screen stays upright and the page lies down.
+  await page.evaluate(() => (pose = [5, -70]))
+  await page.waitForFunction(() => document.body.style.transform.includes('90deg'))
+  // Arranging works on a page that lies on its side, and for walking buttons.
+  await page.tap('#setPad')
+  await shot('arrangeTurned')
+  await page.tap('#padFoot')
+  await shot('arrangeFoot')
+  const fire = "#hand [data-k='Space']"
+  const from = await box(fire)
+  await page.mouse.move(from.x + 20, from.y + 20)
+  await page.mouse.down()
+  await page.mouse.move(from.x + 90, from.y - 40, { steps: 4 })
+  await page.mouse.up()
+  const to = await box(fire)
+  assert.ok(Math.abs(to.x - from.x - 70) < 2 && Math.abs(to.y - from.y + 60) < 2, 'follows the finger')
+  await page.tap('#padDone')
+  await page.tap('#resume')
+  await page.waitForFunction(() => apex.state === 'run' && document.body.style.transform.includes('90deg'))
+  await page.tap('#pauseBtn')
+  await page.evaluate(() => (pose = [60, 0]))
   await page.waitForFunction(() => !document.body.style.transform)
   await page.tap('#home')
   await shot('menuTall')

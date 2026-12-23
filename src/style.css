@@ -1739,23 +1739,33 @@ button:active {
 #hud:not(.editing) #padPanel {
   display: none;
 }
-#hud.editing > :not(#touch, #gun, #padPanel) {
+#hud.editing > :not(#touch, #gun, #rear, #vehicle, #padPanel),
+#hud.editing.onFoot > :is(#touch, #gun, #rear) {
   display: none !important;
 }
 #hud.editing {
   background: #080a20ba;
   touch-action: none;
 }
-#hud.editing #gun {
+#hud.editing:not(.onFoot) :is(#gun, #rear) {
   display: block !important;
 }
-#hud.editing #touch {
+#hud.editing:not(.onFoot) #touch {
   display: flex !important;
 }
-#hud.editing :is(#touch button, #gun) {
+#hud.editing.onFoot > #combat {
+  display: block !important;
+}
+#hud.editing #combat > :not(#hand) {
+  display: none !important;
+}
+#hud.editing :is(#touch button, #gun, #rear, #vehicle, #hand button, #stick) {
   visibility: visible;
   outline: 2px dashed #ffffffb0;
   outline-offset: 3px;
+}
+#hud.editing #vehicle {
+  top: calc(var(--top) + 100px);
 }
 #hud.editing .held {
   outline-color: var(--sun);
@@ -1774,6 +1784,7 @@ button:active {
 }
 #padPanel strong,
 #padPanel label,
+#padPanel #padFoot,
 #padPanel #padGas,
 #padPanel .tiltBtn {
   grid-column: 1 / -1;
@@ -1813,8 +1824,12 @@ button:active {
     gap: 5px;
   }
   #padPanel #padGas,
+  #padPanel #padFoot,
   #padPanel .tiltBtn {
     grid-column: auto;
+  }
+  #padPanel #padDone {
+    grid-column: 1 / -1;
   }
   #padPanel button {
     min-height: 38px;

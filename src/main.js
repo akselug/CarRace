@@ -82,7 +82,7 @@ let state = 'menu',
   mode = 0
 let paint = clamp(Math.trunc(memory.read('paint')) || 0, 0, 4),
   touch = matchMedia('(pointer:coarse)').matches
-const tilt = new Tilt(touch && !!memory.read('tilt'))
+const tilt = new Tilt(touch && !!memory.read('tilt'), clamp(memory.read('tiltGain', 1) || 1, 0.5, 2))
 const audio = new AudioEngine(!!memory.read('sound', 1))
 function soundIcon() {
   $('soundBtn')
@@ -184,6 +184,7 @@ function start(chasing = false, crew = null) {
   $('dialog').hidden = $('menu').hidden = true
   document.querySelector('.tools').hidden = true
   $('hud').hidden = false
+  buttons.fit()
   state = 'ready'
   view.reset()
   audio.beep(445)
@@ -257,6 +258,7 @@ function openMap() {
 function chaseResult() {
   state = 'finish'
   clearInput()
+  buttons.stop()
   release()
   const best = Math.max(race.score, memory.read('escape'))
   memory.save('escape', best)
@@ -295,6 +297,7 @@ function roam() {
 function totalled() {
   state = 'finish'
   clearInput()
+  buttons.stop()
   $('subtitle').textContent = track.name + '  /  ' + track.km
   $('headline').textContent = 'PERT OLDUN'
   const items = [
@@ -309,6 +312,7 @@ function totalled() {
 function finish() {
   state = 'finish'
   clearInput()
+  buttons.stop()
   const key = 'time' + track.recordId,
     best = memory.read(key),
     record = !best || best > race.time
@@ -455,8 +459,9 @@ function vehicle() {
 function showTilt(text) {
   for (const b of document.querySelectorAll('.tiltBtn')) {
     b.setAttribute('aria-pressed', String(tilt.on))
-    b.textContent = text || (tilt.on ? 'DİREKSİYON: TELEFONU ÇEVİR' : 'DİREKSİYON: OKLAR')
+    b.textContent = text || (tilt.on ? 'YÖN: TELEFONU ÇEVİR' : 'YÖN: OKLAR')
   }
+  $('tiltLabel').hidden = !tilt.on
 }
 // Phones in a browser tab lose space to the toolbar. Said once per visit.
 function barHint() {
@@ -471,14 +476,18 @@ function barHint() {
     ? 'Daha büyük ekran için sağ üstteki <b>tam ekran</b> düğmesine dokun'
     : 'Daha büyük ekran için adres çubuğundaki menüden <b>Araç Çubuğunu Gizle</b>’ye dokun'
   $('barHint').hidden = false
-  setTimeout(() => ($('barHint').hidden = true), 3000)
+  // The first pictures take a while on a phone. Count from when it can be read.
+  let frames = 0
+  const wait = () =>
+    ++frames < 4 ? requestAnimationFrame(wait) : setTimeout(() => ($('barHint').hidden = true), 3000)
+  requestAnimationFrame(wait)
 }
 // Arrange the phone buttons, from the menu or from the pause screen.
 function arrange() {
   const from = $('menu').hidden ? 'dialog' : 'menu'
   $(from).hidden = document.querySelector('.tools').hidden = true
   buttons.back = () => ($(from).hidden = document.querySelector('.tools').hidden = false)
-  buttons.edit()
+  buttons.edit(!!race?.foot && from === 'dialog')
 }
 function controls() {
   buttons = new Pad({
@@ -493,12 +502,21 @@ function controls() {
       buttons.back()
     },
   })
+  tilt.refused = () => showTilt()
   $('padBtn').hidden = !touch
+  $('tiltGain').value = tilt.gain
+  $('tiltGain').oninput = (e) => {
+    tilt.gain = Number(e.target.value)
+    memory.save('tiltGain', tilt.gain)
+  }
+  // The keyboard of a phone can leave the page scrolled a little.
+  addEventListener('focusout', () => scrollTo(0, 0))
   showTilt()
   for (const b of document.querySelectorAll('.tiltBtn'))
     b.onclick = async (e) => {
       e.stopPropagation()
       b.blur()
+      if (!tilt.on) showTilt('İZİN BEKLENİYOR…')
       const works = await tilt.toggle()
       memory.save('tilt', Number(tilt.on))
       showTilt(works ? '' : 'HAREKET SENSÖRÜNE İZİN YOK')
@@ -1094,7 +1112,7 @@ function frame(now) {
   const t = now * 0.001,
     dt = clamp(t - last, 0, 0.1)
   last = t
-  tilt.hold(state === 'run' || state === 'ready' || state === 'atlas')
+  tilt.hold(state === 'run' || state === 'ready' || state === 'atlas', lobby.open)
   const input = state === 'run' || state === 'ready' ? getInput() : {}
   if (state === 'menu') {
     if (t - prevDraw > 0.038) {

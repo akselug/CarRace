@@ -15,10 +15,22 @@ export function wheel(beta, gamma, angle) {
   if (Math.hypot(x, y) < 0.2) return null
   return wrap(Math.atan2(-x, y) / RAD + angle)
 }
-export function lock(degrees) {
-  const size = clamp((Math.abs(degrees) - DEAD) / (FULL - DEAD), 0, 1) ** 1.2
+// gain above one reaches full lock with less turning.
+export function lock(degrees, gain = 1) {
+  const size = clamp(((Math.abs(degrees) - DEAD) * gain) / (FULL - DEAD), 0, 1) ** 1.2
   // Just under one: a full one is read as a key press.
   return Math.sign(degrees) * Math.min(0.99, size)
+}
+
+// Which way up the player really holds the phone, as the angle the contents need
+// to stand upright. Null when it is not clear, or upside down.
+export function grip(beta, gamma) {
+  const turned = wheel(beta, gamma, 0)
+  if (turned === null) return null
+  const near = Math.round(-turned / 90) * 90
+  if (Math.abs(wrap(-turned - near)) > 32) return null
+  const angle = (near + 360) % 360
+  return angle === 180 ? null : angle
 }
 
 // The page as the player sees it. While steering with the phone it can stand at
@@ -39,6 +51,18 @@ export const page = {
     if (this.turn === 90) return [y, -x]
     if (this.turn === 270) return [-y, x]
     return this.turn ? [-x, -y] : [x, y]
+  },
+  // A point of the window as a point of the page.
+  at(x, y) {
+    if (this.turn === 90) return [y, innerWidth - x]
+    if (this.turn === 270) return [innerHeight - y, x]
+    return this.turn ? [innerWidth - x, innerHeight - y] : [x, y]
+  },
+  box(element) {
+    const r = element.getBoundingClientRect()
+    const [x, y] = this.at(r.left, r.top),
+      [x2, y2] = this.at(r.right, r.bottom)
+    return { x: Math.min(x, x2), y: Math.min(y, y2), w: Math.abs(x - x2), h: Math.abs(y - y2) }
   },
 }
 
@@ -65,20 +89,31 @@ export function sideways(css, turn) {
 const screenAngle = () => (((window.orientation ?? screen.orientation?.angle ?? 0) % 360) + 360) % 360
 
 // Steering by turning the phone. Browsers on iPhone cannot stop the screen from
-// rotating, so while driving the page turns back by the same amount.
+// rotating, so while driving the page turns back by the same amount. With the
+// rotation lock of the phone switched on the screen never turns, and then the
+// page itself lies down when the phone is held sideways.
 export class Tilt {
-  constructor(on) {
+  constructor(on, gain = 1) {
     this.on = on
+    this.gain = gain
     this.turn = 0
     this.held = null
     this.seen = -1e9
+    this.way = null
+    this.since = 0
+    this.driving = false
     this.asked = false
     this.sheets = {}
-    addEventListener('deviceorientation', (e) => {
+    this.sensor = (e) => {
       if (e.beta === null || e.gamma === null) return
       this.seen = performance.now()
-      if (this.on) this.turn = lock(wheel(e.beta, e.gamma, this.held ?? screenAngle()) ?? 0)
-    })
+      if (!this.on) return
+      this.turn = lock(wheel(e.beta, e.gamma, this.held ?? screenAngle()) ?? 0, this.gain)
+      const way = grip(e.beta, e.gamma)
+      if (way !== this.way) this.since = this.seen
+      this.way = way
+    }
+    addEventListener('deviceorientation', this.sensor)
     const settle = () => {
       this.settle()
       // Some phones report the new angle a little after the new size.
@@ -87,7 +122,12 @@ export class Tilt {
     addEventListener('resize', settle)
     addEventListener('orientationchange', settle)
     // An iPhone only gives permission during a tap, and asks again on each visit.
-    addEventListener('click', () => this.on && !this.asked && this.ask())
+    addEventListener('click', async () => {
+      if (!this.on || this.asked || (await this.ask())) return
+      // Refused this time. The arrows come back, the next visit asks again.
+      this.on = false
+      this.refused?.()
+    })
   }
   // True while the phone really reports its position.
   get live() {
@@ -97,7 +137,12 @@ export class Tilt {
     this.asked = true
     try {
       const need = globalThis.DeviceOrientationEvent?.requestPermission
-      if (need && (await need.call(DeviceOrientationEvent)) !== 'granted') return false
+      if (need) {
+        if ((await need.call(DeviceOrientationEvent)) !== 'granted') return false
+        // Older iPhones only report to listeners added after the permission.
+        removeEventListener('deviceorientation', this.sensor)
+        addEventListener('deviceorientation', this.sensor)
+      }
     } catch {
       return false
     }
@@ -112,13 +157,28 @@ export class Tilt {
     this.on = this.asked = false
     return false
   }
-  // Called every frame. The page keeps the angle it had when driving began.
-  hold(driving) {
-    const want = driving && this.live
-    if (want === (this.held !== null)) return
-    // Sensor gaps must not flip the page in the middle of a race.
-    if (!want && driving && this.on) return
-    this.held = want ? screenAngle() : null
+  // Called every frame. While driving the page keeps the angle it had at the
+  // start. In the menus it follows the phone, a little later than the browser
+  // would, so that the two never turn at the same time.
+  hold(driving, typing = false) {
+    const began = driving && !this.driving
+    this.driving = driving
+    let held = this.held
+    if (typing || !this.on) held = null
+    else if (!this.live) {
+      // Sensor gaps must not flip the page in the middle of a race.
+      if (!driving) held = null
+    } else if (began) held = this.way ?? this.held ?? screenAngle()
+    else if (!driving && this.way !== null && performance.now() - this.since > 900) held = this.way
+    if (
+      began &&
+      held !== null &&
+      (document.fullscreenElement || matchMedia('(display-mode: standalone)').matches)
+    )
+      // Android can hold the screen still by itself.
+      screen.orientation?.lock?.(screen.orientation.type)?.catch(() => {})
+    if (held === this.held) return
+    this.held = held
     this.settle()
   }
   settle() {

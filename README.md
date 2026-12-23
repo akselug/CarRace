@@ -114,7 +114,7 @@ Direksiyondayken fareyle nişan alıp sol tıkla ateş edebilirsin. Yalnızca kl
 | F / M | Tam ekran veya ses ayarı |
 | Menüde ←, → ve Enter | Pist seç ve yarışa başla |
 
-Telefonda gaz otomatik. Soldaki oklarla yön ver ya da telefonu direksiyon gibi çevir. Bunu ana menüdeki direksiyon simgesinden veya duraklatınca çıkan **Kontrolleri Ayarla** düğmesinden seçersin. Aynı ekranda düğmeleri sürükleyip yerleştirebilir, boyutlarını değiştirebilir ve gazı kendi düğmesine alabilirsin. Telefonla yön verirken ekran dönmez. Tarayıcı hareket sensörü için izin sorarsa onayla. Bu özellik yalnızca https adresinde çalışır, `npm run phone` adresinde çalışmayabilir. Sağdaki düğmelerle fren, drift ve nitroyu kontrol et. Şehir haritası için radara dokun. Arkaya bakmak için ayna simgesini basılı tut.
+Telefonda gaz otomatik. Soldaki oklarla yön ver ya da telefonu direksiyon gibi çevir. Bunu ana menüdeki direksiyon simgesinden veya duraklatınca çıkan **Kontrolleri Ayarla** düğmesinden seçersin. Aynı ekranda sürüş ve yaya düğmelerini sürükleyip yerleştirebilir, boyutlarını ve yön hassasiyetini değiştirebilir, gazı kendi düğmesine alabilirsin. Telefonla yön verirken ekran dönmez. En akıcısı telefonun döndürme kilidini açık tutmaktır, oyun telefonu yatay tuttuğunu kendisi anlar. Tarayıcı hareket sensörü için izin sorarsa onayla. Bu özellik yalnızca https adresinde çalışır, `npm run phone` adresinde çalışmayabilir. Sağdaki düğmelerle fren, drift ve nitroyu kontrol et. Şehir haritası için radara dokun. Arkaya bakmak için ayna simgesini basılı tut.
 
 Standart oyun kumandasında sol çubukla yön ver, sağ tetikle hızlan, sol tetikle fren yap. Xbox düzeninde X drift, A nitro tuşudur. Menüler için fareyi veya klavyeyi kullan.
 
