@@ -3,423 +3,358 @@ import { Recoil, course } from './recoil.js'
 import { People } from './people.js'
 import { Commuters } from './commuters.js'
 import * as T from 'three'
-import { V, texture, geom, mesh, lit, basic, group, box, glow, Batch, clamp, damp, random } from './util.js'
-import { tires, shadow, bodywork } from './car.js'
+import { V, texture, mesh, lit, basic, group, box, glow, Batch, clamp, damp, random } from './util.js'
+import { cruiser } from './patrol.js'
+import { headlights, overhead } from './view.js'
 import { sky } from './sky.js'
-import { asphalt } from './road.js'
-import { facade, leaves } from './scenery.js'
+import { asphalt, concrete, grain, solidStone } from './matter.js'
+import { flats, office, shops } from './walls.js'
+import { neonSigns, quat } from './scenery.js'
+import { palm } from './flora.js'
 import { Effects } from './effects.js'
 import { city, STEP, N, LIMIT, clear, district } from './chase.js'
 
+const GAP = STEP / 4,
+  HANG = 8.7
+const blink = (t, i) => 0.5 + 0.5 * Math.sin(t * 12 + i * 2.1)
+// Rain has just stopped: dark asphalt, painted lines and puddles that hold the
+// lights of the street.
 function streetSurface(scene) {
-  const map = asphalt()
-  map.repeat.set(66, 66)
-  const m = basic(0x514761, { map })
-  const flash = Array.from({ length: 5 }, () => new T.Vector3(9000, 9000, 0))
-  const car = new T.Vector4(),
-    power = new T.Vector2()
+  const { map, normalMap } = asphalt()
+  const m = new T.MeshStandardMaterial({ color: 0xc4c4c6, map, normalMap, roughness: 0.62 })
+  m.normalScale.setScalar(0.8)
+  const flash = Array.from({ length: 5 }, () => new T.Vector3(9000, 9000, 0)),
+    car = new T.Vector4(),
+    power = new T.Vector2(),
+    mirror = { value: null },
+    mirrorView = { value: new T.Matrix4() }
+  m.reflect = (picture) => {
+    mirror.value = picture.texture
+    mirrorView.value = picture.matrix
+    if (!m.defines.MIRROR) {
+      m.defines.MIRROR = 1
+      m.needsUpdate = true
+    }
+  }
   m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, { flash: { value: flash }, car: { value: car }, power: { value: power } })
+    Object.assign(s.uniforms, {
+      flash: { value: flash },
+      car: { value: car },
+      power: { value: power },
+      grain: { value: grain() },
+      mirror,
+      mirrorView,
+    })
     s.vertexShader =
-      'varying vec3 roadPos;\n' +
+      'varying vec3 world;\n' +
       s.vertexShader.replace(
         '#include <begin_vertex>',
-        '#include <begin_vertex>\nroadPos=(modelMatrix*vec4(position,1.)).xyz;',
+        '#include <begin_vertex>\nworld=(modelMatrix*vec4(position,1.)).xyz;',
       )
     s.fragmentShader =
-      'varying vec3 roadPos;uniform vec3 flash[5];uniform vec4 car;uniform vec2 power;\n' +
-      s.fragmentShader.replace(
-        '#include <map_fragment>',
-        `
-  #include <map_fragment>
-  vec2 p=roadPos.xz;
-  vec2 block=abs(mod(p+71.,142.)-71.);
-  float edge=min(block.x,block.y);
-  float grain=texture2D(map,vMapUv*vec2(2.,4.)).r;
-  float shine=pow(1.-abs(normalize(roadPos-cameraPosition).y),4.);
-  float lamps=abs(mod(max(block.x,block.y)-27.+22.,44.)-22.);
-  float wet=.24+grain*1.6;
-  vec3 tint=mix(vec3(.17,.016,.13),vec3(.012,.129,.25),.5+.5*sin((p.x+p.y)*.056));
-  diffuseColor.rgb+=wet*(shine*vec3(.036,.026,.082)+tint*exp(-.105*abs(edge-16.)-.084*lamps));
-  vec2 rel=p-car.xy;
-  float fwd=dot(rel,car.zw);
-  float side=abs(dot(rel,vec2(-car.w,car.z)));
-  float beam=exp(-.14*abs(fwd-10.)-.53*abs(side-1.31))*smoothstep(1.,5.,fwd);
-  diffuseColor.rgb+=vec3(.23,.31,.49)*beam*wet;
-  diffuseColor.rgb+=exp(-abs(fwd+3.1)-abs(side-.7)*1.5)*(vec3(.12,.002,.006)*(.51+power.y*3.)+vec3(.01,.39,.94)*power.x);
-  for(int i=0;i<5;i++){
-   float d=distance(p,flash[i].xy);
-   diffuseColor.rgb+=mix(vec3(.007,.12,1.),vec3(1.,.012,.026),flash[i].z)*wet*exp(-.37*d);
+      `varying vec3 world;uniform vec3 flash[5];uniform vec4 car;uniform vec2 power;uniform sampler2D grain,mirror;uniform mat4 mirrorView;
+      float puddle,polish;
+      float bar(float d,float w,float px){return smoothstep(w+px,w-px,abs(d))*clamp(w/max(px,.001)+.3,0.,1.);}\n` +
+      s.fragmentShader
+        .replace(
+          '#include <map_fragment>',
+          `vec2 p=world.xz;
+          vec2 px=fwidth(p);
+          float fine=max(px.x,px.y);
+          vec3 g1=texture2D(grain,p/47.).rgb,g2=texture2D(grain,p/11.).rgb,g3=texture2D(grain,p/2.3).rgb;
+          vec3 skin=diffuseColor.rgb*texture2D(map,p/3.).rgb*(.72+.5*g1.g);
+          // Place within the block: a runs along the street, c across it.
+          vec2 c2=mod(p+71.,142.)-71.;
+          bool vert=abs(c2.x)<abs(c2.y);
+          float c=vert?c2.x:c2.y,a=vert?c2.y:c2.x,ac=abs(c),aa=abs(a);
+          float street=smoothstep(19.5,18.5,ac);
+          float mid=step(aa,72.)*step(19.,aa);
+          float worn=exp(-pow((abs(mod(ac,7.8)-3.9)-.85)/.45,2.))*street;
+          skin*=1.-worn*.16;
+          float crack=smoothstep(.03,.008,abs(g2.g-.5))*smoothstep(.55,.7,g1.b);
+          skin*=1.-crack*.7;
+          float chip=smoothstep(.2,.48,g3.b*.55+g2.b*.45);
+          float from=aa-19.;
+          float white=bar(ac-15.6,.085,fine)*step(3.,from);
+          white=max(white,bar(ac-7.8,.08,fine)*step(3.,from)*step(abs(mod(a,11.)-5.5),2.7));
+          white=max(white,bar(aa-24.,.15,fine)*step(ac,15.6));
+          white=max(white,step(abs(aa-20.8),1.78)*step(ac,15.7)*smoothstep(.37+fine,.37-fine,abs(mod(c,1.61)-.805)));
+          float amber=bar(ac-.15,.065,fine)*step(5.,from);
+          vec3 paint_=mix(vec3(.6,.6,.58),vec3(.62,.36,.05),amber);
+          skin=mix(skin,paint_*(.75+.3*g3.r),clamp(white+amber,0.,1.)*chip*mid*.92);
+          puddle=smoothstep(.44,.63,g1.r*.6+g2.r*.4+.07*smoothstep(12.,18.,ac));
+          polish=.16+worn*.1;
+          skin*=mix(.66,.36,puddle);
+          diffuseColor.rgb=skin;`,
+        )
+        .replace(
+          '#include <roughnessmap_fragment>',
+          'float roughnessFactor=mix(clamp(roughness-polish,.05,1.),.07,puddle);',
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          'vec3 even=normal;\n#include <normal_fragment_maps>\nnormal=normalize(mix(normal,even,puddle*.95));',
+        )
+        .replace(
+          '#include <emissivemap_fragment>',
+          `#include <emissivemap_fragment>
+          vec2 rel=p-car.xy;
+          float fwd=dot(rel,car.zw);
+          float side=dot(rel,vec2(-car.w,car.z));
+          vec3 light=vec3(0.);
+          // Lamps hang over the middle of every street, 35.5 metres apart.
+          vec2 at=vec2(abs(mod(a,35.5)-17.75),c);
+          light+=vec3(1.,.70,.44)*2.3*exp(-at.x*at.x*.007-at.y*at.y*.006)+vec3(.11,.09,.11);
+          vec3 tint=mix(vec3(1.,.12,.42),vec3(.08,.62,1.),.5+.5*sin(floor((p.x+p.y)/37.)*2.4));
+          light+=tint*.8*exp(-pow(abs(ac-19.)*.16,2.))*step(19.,aa);
+          float pool=exp(-1.1*abs(fwd+3.3)-1.3*max(0.,abs(side)-.6));
+          light+=pool*(vec3(1.9,.03,.02)*(.4+power.y*1.6)+power.x*vec3(.25,.6,3.4));
+          for(int i=0;i<5;i++){
+            vec2 d=p-flash[i].xy;
+            float f=exp(-dot(d,d)*.011);
+            light+=f*mix(vec3(.05,.16,1.5),vec3(1.7,.04,.07),flash[i].z)*.62;
+          }
+          totalEmissiveRadiance+=diffuseColor.rgb*light;`,
+        )
+        .replace(
+          '#include <opaque_fragment>',
+          `#ifdef MIRROR
+          vec4 mv=mirrorView*vec4(world,1.);
+          vec2 mu=mv.xy/mv.w;
+          vec3 bent=normalize((vec4(normal-even,0.)*viewMatrix).xyz+vec3(0.,1.,0.));
+          mu+=bent.xz*.045;
+          float fade=1./(1.+length(world-cameraPosition)*.02);
+          vec3 seen=vec3(0.);
+          for(int i=0;i<5;i++){
+            float k=float(i)-2.;
+            seen+=min(texture2D(mirror,mu+vec2(k*.0014,k*mix(.019,.004,puddle)*fade)).rgb,vec3(6.));
+          }
+          float shallow=pow(1.-max(0.,dot(normalize(vViewPosition),even)),5.);
+          outgoingLight+=seen/5.*(.04+.66*shallow)*mix(.42,1.,puddle);
+          #endif
+          #include <opaque_fragment>`,
+        )
   }
-  `,
-      )
-  }
-  mesh(scene, new T.PlaneGeometry(LIMIT * 2 + 1, LIMIT * 2 + 1), m).rotation.x = -Math.PI / 2
-  return (p, h, cops, t) => {
-    car.set(p.x, p.z, Math.sin(p.a + p.yaw * -1), -Math.cos(p.a - p.yaw))
+  const o = mesh(scene, new T.PlaneGeometry(1500, 1500).rotateX(-Math.PI / 2), m, 0, 0, 0)
+  o.receiveShadow = true
+  m.update = (p, h, cops, t) => {
+    const a = p.a - p.yaw
+    car.set(p.x, p.z, Math.sin(a), -Math.cos(a))
     power.set(h.power, p.brake ? 1 : 0)
     const near = cops.map((b, i) => ({ b, i, d: Math.hypot(p.x - b.x, p.z - b.z) })).sort((a, b) => a.d - b.d)
     flash.forEach((v, i) => {
       const n = near[i]
-      if (n) v.set(n.b.x, n.b.z, blink(t, n.i))
+      if (n && !n.b.wreck) v.set(n.b.x, n.b.z, blink(t, n.i))
       else v.set(9000, 9000, 0)
     })
+    return near
   }
+  return m
 }
-const blink = (t, i) => 0.5 + 0.5 * Math.sin(t * 12 + i * 2.1)
-function label(text, color = '#fff', bg = '#101435') {
-  return basic(0xffffff, {
+let edgeSign
+const labelEdge = () =>
+  (edgeSign ??= basic(0xffffff, {
     map: texture(512, 128, (c, w, h) => {
-      c.fillStyle = bg
+      c.fillStyle = '#173f8a'
       c.fillRect(0, 0, w, h)
-      c.font = 'italic 900 86px Arial'
+      c.strokeStyle = '#dfe6ef'
+      c.lineWidth = 5
+      c.strokeRect(6, 6, w - 12, h - 12)
+      c.font = '700 74px Arial'
       c.textAlign = 'center'
-      c.fillStyle = color
-      c.fillText(text, 256, 94, 475)
-      c.fillRect(0, 0, w, 5)
-      c.fillRect(0, h - 5, w, 5)
+      c.fillStyle = '#fff'
+      c.fillText('←  RIHTIM  →', 256, 90, 475)
     }),
-  })
-}
+  }))
 function layout(scene) {
   const batch = new Batch(scene),
     rng = random(805)
-  const white = basic(0xcdc4d3),
-    yellow = basic(0xffbb38),
-    turq = basic(0x31faff),
-    pink = basic(0xff318e),
-    black = lit(0x171627),
-    slate = lit(0x625973)
-  const pale = basic(0xfff7e4),
-    blue = basic(0x1642af)
-  const no = [0, 0, 0]
-  const walls = [0, 1, 2, 3].map((i) => facade(true, rng, i))
-  const windows = ['#59f3ff', '#ff699d', '#ffd294'].map((color) =>
-    basic(0xffffff, {
-      map: texture(256, 128, (c) => {
-        const g = c.createLinearGradient(0, 0, 0, 128)
-        g.addColorStop(0, '#141527')
-        g.addColorStop(0.5, '#393261')
-        g.addColorStop(1, '#14152e')
-        c.fillStyle = g
-        c.fillRect(0, 0, 256, 128)
-        c.fillStyle = color
-        c.fillRect(7, 14, 242, 3)
-        c.fillRect(8, 108, 240, 2)
-        c.fillStyle = '#ffffff16'
-        for (let i = 0; i < 5; i++) {
-          c.beginPath()
-          c.moveTo(24 + i * 49, 0)
-          c.lineTo(43 + i * 49, 0)
-          c.lineTo(i * 49 - 5, 128)
-          c.lineTo(i * 49 - 24, 128)
-          c.fill()
-        }
-        c.fillStyle = '#101320'
-        for (let i = 0; i <= 4; i++) c.fillRect(i * 63, 0, 5, 128)
-        c.fillRect(0, 23, 256, 5)
-        c.fillRect(0, 116, 256, 10)
-      }),
-    }),
-  )
-  const signs = ['ZENİT', 'VOLT', 'KUZEY', 'PİT 24', 'AURORA', 'APEX', 'KÖRFEZ', 'RUSH'].map((s, i) =>
-    label(s, i % 2 ? '#62ffff' : '#fff', i % 2 ? '#152563' : '#c21664'),
-  )
-  const plane = new T.PlaneGeometry(1, 1)
-  const [leaf, leafMat] = leaves(rng)
-  const trunk = new T.CylinderGeometry(0.16, 0.32, 1, 8)
-  function palm(x, z) {
-    const h = 6 + rng() * 5
-    batch.add(trunk, black, V(x, h * 0.5, z), no, V(1, h, 1))
-    for (let j = 0; j < 13; j++)
-      batch.add(leaf, leafMat, V(x, h, z), [rng() * 0.4, j * 2.4, rng() * 0.98 - 0.36], V(3.6, 3.6, 3.6))
-  }
-  const post = (o) => {
+  const night = [0, 1, 2, 3].map((i) => office(i, true)),
+    homes = [flats(0, true), flats(1, true), flats(3, true)],
+    fronts = [0, 1, 2].map(shops),
+    signs = neonSigns()
+  const paving = solidStone(0x77767a, concrete(), 2.4, { roughness: 0.55 }),
+    curb = solidStone(0xa09e9a, concrete(), 2),
+    dark = lit(0x26272b, { roughness: 0.55 }),
+    steel = lit(0x4b4e54, { metalness: 0.75, roughness: 0.4 }),
+    lampHead = basic(0xffd3a0),
+    red = basic(0xff2418),
+    amber = lit(0xc98412, { roughness: 0.5 })
+  lampHead.color.multiplyScalar(10)
+  red.color.multiplyScalar(5)
+  const tubes = [0xff2a78, 0x18c8ff].map((c) => {
+    const m = basic(c)
+    m.color.multiplyScalar(2.6)
+    return m
+  })
+  const no = [0, 0, 0],
+    plane = new T.PlaneGeometry(1, 1),
+    pole = new T.CylinderGeometry(0.7, 1, 1, 10)
+  for (const o of city.posts) {
     if (o.kind === 'tree') {
-      palm(o.x, o.z)
-      if (o.plaza) batch.box(slate, V(o.x, 0.14, o.z), no, 1.5, 0.28, 1.5)
-      return
+      palm(batch, rng, V(o.x, 0, o.z), 6.4 + rng() * 2.6)
+      batch.box(curb, V(o.x, 0.12, o.z), no, 1.3, 0.24, 1.3)
+      continue
     }
-    const rot = [0, (o.horiz ? 0 : Math.PI / 2) + (o.side < 0 ? Math.PI : 0), 0]
     const at = (out, h) => (o.horiz ? V(o.x, h, o.z + o.side * out) : V(o.x + o.side * out, h, o.z))
-    batch.box(black, at(0, 4.2), no, 0.17, 8.4, 0.17)
-    batch.box(black, at(1.31, 8.38), rot, 0.22, 0.18, 3)
-    batch.box(pale, at(2.16, 8.26), rot, 0.23, 0.083, 1.24)
-    batch.box(turq, at(0.1, 4.25), rot, 0.08, 7, 0.084)
+    const rot = [0, o.horiz ? 0 : Math.PI / 2, 0]
+    batch.add(pole, steel, at(0, 4.3), no, V(0.11, 8.6, 0.11))
+    batch.box(steel, at(1.3, 8.55), rot, 0.09, 0.08, 2.8)
+    batch.box(steel, at(2.4, 8.55), rot, 0.28, 0.1, 0.9)
+    batch.box(lampHead, at(2.4, 8.48), rot, 0.2, 0.03, 0.7)
   }
-  city.posts.forEach(post)
   for (const o of city.blocks) {
     const { x, z, w, d } = o
     const zone = district(o).name
     const low = zone === 'LİMAN' || zone === 'SANAYİ'
-    const accent = rng() < 0.5 ? pink : turq
-    batch.box(slate, V(x, 0.045, z), no, w + 5.2, 0.09, d + 5.2)
-    batch.box(black, V(x, 2.65, z), no, w, 5.3, d)
-    batch.box(accent, V(x, 4.56, z), no, w + 0.1, 0.14, d + 0.1)
-    batch.box(slate, V(x, 5.2, z), no, w + 0.22, 0.44, d + 0.22)
-    for (const side of [-1, 1]) {
-      for (const horiz of [true, false]) {
-        const y = horiz ? 0 : Math.PI / 2,
-          l = horiz ? w : d
-        const place = (a, b, h) =>
-          horiz ? V(x + a, h, z + side * (d / 2 + b)) : V(x + side * (w / 2 + b), h, z + a)
-        const rot = [0, y + (side < 0 ? Math.PI : 0), 0]
-        batch.box(accent, place(0, 2.31, 0.106), rot, l + 4.4, 0.027, 0.13)
-        for (let k = -l / 2 + 4; k < l / 2 - 1; k += 7.6) {
-          batch.box(windows[low ? 2 : accent === pink ? 1 : 0], place(k, 0.03, 2.25), rot, 6.64, 3.5, 0.07)
-        }
-        if (l > 31) {
-          const sign = signs[Math.floor(rng() * signs.length)]
-          batch.add(plane, sign, place(0, 0.28, 3.41), rot, V(11, 2.61, 1))
-        }
-      }
-    }
+    const tube = tubes[rng() < 0.5 ? 0 : 1]
+    batch.box(curb, V(x, 0.06, z), no, w + 5.3, 0.14, d + 5.3)
+    batch.box(paving, V(x, 0.075, z), no, w + 4.9, 0.14, d + 4.9)
     if (o.type === 'park') {
-      for (let i = 0; i < 4; i++) palm(x + (i % 2 ? 10 : -10), z + (i < 2 ? 13 : -13))
-      batch.box(blue, V(x, 6, z), no, 25, 1.6, 25)
+      batch.box(dark, V(x, 0.7, z), no, w, 1.4, d)
+      batch.box(tube, V(x, 1.42, z), no, w + 0.05, 0.05, d + 0.05)
+      batch.box(lit(0x26331d, { roughness: 1 }), V(x, 1.4, z), no, w - 0.8, 0.12, d - 0.8)
+      for (let i = 0; i < 4; i++)
+        palm(batch, rng, V(x + (i % 2 ? 8 : -8), 1.4, z + (i < 2 ? 8 : -8)), 7 + rng() * 3)
       for (let i = 0; i < 3; i++)
         batch.add(
-          new T.TorusGeometry(5, 0.17, 6, 36),
-          i % 2 ? pink : turq,
-          V(x, 13, z),
+          new T.TorusGeometry(4, 0.09, 8, 48),
+          tubes[i % 2],
+          V(x, 6.4, z),
           [i * 0.53, 0, i * 0.65],
           V(1, 1, 1),
         )
       continue
     }
+    // Shops at street level under a canopy.
+    batch.box(fronts[Math.floor(rng() * 3)], V(x, 2.55, z), no, w, 5.1, d)
+    batch.box(steel, V(x, 5.2, z), no, w + 1.1, 0.24, d + 1.1)
+    if (rng() < 0.5) batch.box(tube, V(x, 5.03, z), no, w + 1.14, 0.05, d + 1.14)
+    for (const side of [-1, 1])
+      for (const horiz of [true, false]) {
+        const l = horiz ? w : d
+        if (l <= 31) continue
+        const a = (horiz ? 0 : Math.PI / 2) + (side < 0 ? Math.PI : 0)
+        const place = (u, out, h) =>
+          horiz ? V(x + u, h, z + side * (d / 2 + out)) : V(x + side * (w / 2 + out), h, z + u)
+        for (let u = -l / 2 + 9; u < l / 2 - 6; u += 15 + rng() * 9) {
+          if (rng() < 0.3) continue
+          const { m, tall } = signs[Math.floor(rng() * signs.length)]
+          if (tall) {
+            batch.add(plane, m, place(u, 1.15, 9.5 + rng() * 4), quat(a + Math.PI / 2), V(1.5, 6, 1))
+            batch.box(steel, place(u, 0.4, 8.4), quat(a), 0.08, 0.08, 1.4)
+          } else batch.add(plane, m, place(u, 0.62, 5.75), quat(a), V(5.2, 1.3, 1))
+        }
+      }
     const cols = Math.ceil(w / 40),
       rows = Math.ceil(d / 40)
     for (let i = 0; i < cols; i++)
       for (let j = 0; j < rows; j++) {
         const px = x + w * ((i + 0.5) / cols - 0.5),
           pz = z + d * ((j + 0.5) / rows - 0.5)
-        const h = (low ? 6 : 17) + rng() ** 1.74 * (low ? 25 : zone === 'MARİNA' ? 60 : 121)
-        const sx = (w / cols) * (0.72 + 0.24 * rng()),
-          sz = (d / rows) * (0.72 + 0.24 * rng())
-        batch.box(walls[Math.floor(rng() * 4)], V(px, h / 2 + 5, pz), no, sx, h, sz)
-        batch.box(black, V(px, h + 5, pz), no, sx + 0.32, 0.87, sz + 0.32)
-        batch.box(accent, V(px, h + 4, pz), no, sx + 0.17, 0.15, sz + 0.17)
+        const h = (low ? 8 : 20) + rng() ** 1.74 * (low ? 25 : zone === 'MARİNA' ? 60 : 121)
+        const sx = (w / cols) * (0.78 + 0.2 * rng()),
+          sz = (d / rows) * (0.78 + 0.2 * rng())
+        const wall = h > 38 ? night[Math.floor(rng() * 4)] : homes[Math.floor(rng() * 3)]
+        batch.box(wall, V(px, h / 2 + 5.2, pz), no, sx, h, sz)
+        batch.box(steel, V(px, h + 5.4, pz), no, sx + 0.3, 0.7, sz + 0.3)
+        batch.box(dark, V(px + sx * 0.1, h + 6.8, pz), no, sx * 0.4, 2.6, sz * 0.34)
+        if (h > 50 && rng() < 0.4) batch.box(tube, V(px, h + 5.8, pz), no, sx + 0.34, 0.1, sz + 0.34)
         if (h > 77) {
-          batch.box(black, V(px, h + 11, pz), no, 0.48, 12, 0.48)
-          batch.box(pink, V(px, h + 17, pz), no, 0.74, 0.85, 0.74)
+          batch.box(steel, V(px, h + 14, pz), no, 0.3, 17, 0.3)
+          batch.box(red, V(px, h + 22.6, pz), no, 0.5, 0.5, 0.5)
         }
       }
   }
-  // Continuous two-way lanes with crossings and stop lines at each boulevard.
+  // Street lamps on wires from house to house.
   for (let i = -N; i <= N; i++)
-    for (const cross of [false, true]) {
-      const rot = [0, cross ? Math.PI / 2 : 0, 0]
-      const loc = (x, z, h) => (cross ? V(z, h, i * STEP + x) : V(i * STEP + x, h, z))
-      for (let j = -N; j < N; j++) {
-        const z = (j + 0.5) * STEP
-        for (const side of [-1, 1]) {
-          batch.box(yellow, loc(0.15 * side, z, 0.01), rot, 0.13, 0.014, STEP - 38)
-          batch.box(white, loc(15.6 * side, z, 0.009), rot, 0.17, 0.014, STEP - 38)
-          for (let k = -4; k <= 4; k++)
-            batch.box(white, loc(side * 7.8, z + k * 11, 0.009), rot, 0.16, 0.014, 5.4)
-          batch.box(white, loc(0, z + side * 47, 0.016), rot, 30, 0.014, 0.29)
-          for (let k = -9; k <= 9; k++)
-            batch.box(white, loc(k * 1.61, z + side * 50.5, 0.009), rot, 0.73, 0.014, 3.56)
-        }
+    for (let k = -4 * N; k < 4 * N; k++)
+      for (const cross of [false, true]) {
+        const at = (u, h) =>
+            cross ? V((k + 0.5) * GAP, h, i * STEP + u) : V(i * STEP + u, h, (k + 0.5) * GAP),
+          rot = [0, cross ? Math.PI / 2 : 0, 0]
+        batch.box(dark, at(0, HANG + 0.35), rot, 44, 0.025, 0.025)
+        batch.box(steel, at(0, HANG + 0.14), rot, 0.34, 0.2, 0.62)
+        batch.box(lampHead, at(0, HANG + 0.02), rot, 0.26, 0.04, 0.5)
       }
-    }
   for (const s of [-1, 1])
     for (const hor of [false, true]) {
       const pos = (u, h) => (hor ? V(u, h, s * LIMIT) : V(s * LIMIT, h, u))
       const rot = [0, hor ? 0 : Math.PI / 2, 0]
-      batch.box(black, pos(0, 0.65), rot, 2 * LIMIT, 1.35, 0.55)
-      batch.box(turq, pos(0, 1.34), rot, 2 * LIMIT, 0.1, 0.62)
+      batch.box(curb, pos(0, 0.55), rot, 2 * LIMIT, 1.1, 0.5)
+      batch.box(tubes[1], pos(0, 1.13), rot, 2 * LIMIT, 0.05, 0.12)
       for (let i = -N; i <= N; i++) {
-        for (let j = -3; j <= 3; j++) batch.box(yellow, pos(i * STEP + j * 4, 0.7), rot, 2.1, 0.92, 0.61)
-        batch.box(black, pos(i * STEP, 2.16), rot, 0.2, 3.1, 0.12)
+        for (let j = -3; j <= 3; j++) batch.box(amber, pos(i * STEP + j * 4, 0.6), rot, 2.1, 0.92, 0.61)
+        batch.box(steel, pos(i * STEP, 2.16), rot, 0.2, 3.1, 0.12)
         batch.add(
           plane,
           labelEdge(),
           pos(i * STEP, 3.5),
           [0, rot[1] + (s > 0 ? Math.PI : 0), 0],
-          V(9, 2.25, 1),
+          V(7, 1.75, 1),
         )
       }
     }
-  batch.finish()
-  const bay = basic(0x25365c)
-  mesh(scene, new T.PlaneGeometry(3100, 3100), bay, 0, -2, 0).rotation.x = -Math.PI / 2
+  batch.finish(230)
+  const bay = lit(0x05080d, { roughness: 0.16 })
+  mesh(scene, new T.PlaneGeometry(3100, 3100).rotateX(-Math.PI / 2), bay, 0, -2, 0)
+  // Far shore: lit windows across the water.
+  const far = new Batch(scene)
+  for (let i = 0; i < 260; i++) {
+    const a = rng() * 7,
+      r = 900 + rng() * 260,
+      h = 20 + rng() ** 2 * 130
+    far.box(night[i % 4], V(Math.sin(a) * r, h / 2 - 4, Math.cos(a) * r), [0, a, 0], 30 + rng() * 30, h, 26)
+  }
+  far.finish(700)
   const wheel = group(scene)
   wheel.position.set(636, 37, 351)
   wheel.rotation.y = -Math.PI / 2
   for (const radius of [34, 32, 4])
-    mesh(wheel, new T.TorusGeometry(radius, 0.37, 8, 90), radius === 32 ? pink : turq)
+    mesh(wheel, new T.TorusGeometry(radius, 0.22, 8, 90), radius === 32 ? tubes[0] : tubes[1])
   for (let j = 0; j < 18; j++) {
     const a = (j * Math.PI) / 9
-    box(wheel, pale, 0, 0, 0, 0.092, 66, 0.12, 0, 0, a)
-    box(wheel, j % 2 ? pink : turq, Math.cos(a) * 34, Math.sin(a) * 34, 0, 3.5, 2.31, 2.2)
+    box(wheel, steel, 0, 0, 0, 0.12, 66, 0.12, 0, 0, a)
+    box(wheel, j % 2 ? dark : steel, Math.cos(a) * 34, Math.sin(a) * 34, 0, 3, 2.3, 2.2)
   }
   return wheel
 }
-let edgeSign
-function labelEdge() {
-  return (edgeSign ??= label('←  RIHTIM  →', '#fff', '#225ab1'))
-}
-
-function cruiser() {
-  const car = new T.Group()
-  const wheels = []
-  mesh(car, new T.PlaneGeometry(3.58, 6.35), shadow, 0, 0.047, 0).rotation.x = -Math.PI / 2
-  const dark = lit(0x101729, { roughness: 0.28, metalness: 0.42 }),
-    glass = lit(0x091529, { metalness: 0.69, roughness: 0.19 }),
-    white = lit(0xe9f0ff),
-    blue = basic(0x1244bd)
-  const light = basic(0xfffbdc),
-    red = basic(0xff183b)
-  // Tapered sill, hood, trunk and black greenhouse.
-  const panels = []
-  const shell = (rows, m) => {
-    const pts = [],
-      idx = [],
-      wide = 6,
-      long = 14
-    for (const [y, w, front, back] of rows) {
-      const corners = [
-        [-w, front, wide],
-        [w, front, long],
-        [w, back, wide],
-        [-w, back, long],
-      ]
-      corners.forEach(([x, z, n], i) => {
-        const [x2, z2] = corners[(i + 1) % 4]
-        for (let k = 0; k < n; k++) pts.push(x + ((x2 - x) * k) / n, y, z + ((z2 - z) * k) / n)
-      })
-    }
-    const n = (wide + long) * 2
-    for (let i = n; i < pts.length / 3; i++) {
-      const j = i % n === n - 1 ? i - n + 1 : i + 1
-      idx.push(i - n, i, j, j, j - n, i - n)
-    }
-    // Close the top with strips running across the car.
-    const a = pts.length / 3 - n
-    const leftSide = (k) => a + (k === 0 ? 0 : n - k),
-      rightSide = (k) => a + wide + k
-    for (let k = 0; k < long; k++)
-      idx.push(leftSide(k), leftSide(k + 1), rightSide(k), rightSide(k), leftSide(k + 1), rightSide(k + 1))
-    m.side = T.DoubleSide
-    panels.push(mesh(car, geom(pts, null, idx), m))
-  }
-  shell(
-    [
-      [0.19, 0.93, -2.4, 2.4],
-      [0.42, 1.07, -2.57, 2.54],
-      [0.92, 1.05, -2.48, 2.44],
-      [1, 0.95, -2.03, 2.21],
-    ],
-    dark,
-  )
-  shell(
-    [
-      [0.96, 0.982, -1.38, 1.88],
-      [1.51, 0.77, -0.53, 1.03],
-    ],
-    glass,
-  )
-  box(car, white, 0, 1.536, 0.23, 1.565, 0.066, 1.61)
-  const badge = label('POLİS', '#112e84', '#e9f1ff')
-  const rear = label('POLİS', '#fff', '#0d276b')
-  mesh(car, new T.PlaneGeometry(1.03, 0.29), rear, 0, 0.741, 2.508)
-  const hood = mesh(car, new T.PlaneGeometry(1.36, 0.4), rear, 0, 1.009, -1.74)
-  hood.rotation.x = -Math.PI / 2
-  hood.rotation.z = Math.PI
-  for (const s of [-1, 1]) {
-    box(car, white, 1.06 * s, 0.716, 0.14, 0.057, 0.527, 2.59)
-    box(car, blue, 1.09 * s, 0.521, 0.14, 0.025, 0.089, 2.61)
-    const sign = mesh(car, new T.PlaneGeometry(1.43, 0.366), badge, 1.107 * s, 0.777, 0.066)
-    sign.rotation.y = (s * Math.PI) / 2
-    box(car, dark, 0.9 * s, 1.22, 0.15, 0.104, 0.62, 0.133, 0, 0, 0.3 * s)
-    box(car, red, 0.772 * s, 0.745, 2.514, 0.48, 0.166, 0.077)
-    box(car, light, 0.747 * s, 0.72, -2.554, 0.54, 0.19, 0.05)
-    glow(car, 0xd7efff, 0.74 * s, 0.72, -2.61, 1.7, 1.1, 0.82)
-    box(car, dark, 0.56 * s, 0.495, -2.62, 0.102, 0.699, 0.13)
-    for (const z of [-1.594, 1.57]) {
-      const tire = tires[1].clone()
-      tire.position.set(s * 0.964, 0.414, z)
-      tire.scale.setScalar(1.058)
-      if (s < 0) tire.rotation.y = Math.PI
-      tire.rotation.order = 'YXZ'
-      wheels.push(tire)
-      car.add(tire)
-    }
-  }
-  box(car, dark, 0, 1.613, 0.029, 1.57, 0.11, 0.34)
-  const lights = [0xff1638, 0x167fff].map((color, i) => {
-    const x = i ? 0.387 : -0.387
-    const lamp = box(car, basic(color), x, 1.737, 0.034, 0.74, 0.154, 0.338)
-    const aura = glow(car, color, x, 1.82, 0, 3.94, 2.75)
-    return { lamp, aura }
-  })
-  // Loose trim near a dent is knocked out of line and finally torn off.
-  const trim = car.children
-    .filter(
-      (o) =>
-        o.isMesh &&
-        !panels.includes(o) &&
-        Math.abs(o.position.x) + Math.abs(o.position.z) > 0.6 &&
-        o.position.y < 1.4,
-    )
-    .map((o) => ({ o, p: o.position.clone(), r: o.rotation.clone(), harm: 0 }))
-  const dents = bodywork(panels, (dent) => {
-    for (const part of trim) {
-      const { o, p, r } = part
-      if (!dent) {
-        o.position.copy(p)
-        o.rotation.copy(r)
-        o.visible = true
-        part.harm = 0
-        continue
-      }
-      const w = dent.power * Math.exp(-((p.x - dent.x) ** 2 + (p.z - dent.z) ** 2) / 1.1)
-      if (w < 0.08) continue
-      part.harm += w
-      o.position.x -= Math.sign(p.x) * w * 0.12
-      o.position.z -= Math.sign(p.z) * w * (Math.abs(p.z) > 2 ? 0.34 : 0.05)
-      o.position.y -= w * 0.12
-      o.rotation.z += w * 0.7 * (dent.x > 0 ? 1 : -1)
-      o.visible = part.harm < 1.15
-    }
-  })
-  const tint = dark.color.clone(),
-    paper = white.color.clone(),
-    ash = new T.Color(0x0b0a0e)
-  car.worn = (c) => {
-    dents(c)
-    const k = c.wreck ? 0.9 : Math.min(0.7, c.wear * 0.8)
-    dark.color.copy(tint).lerp(ash, k)
-    white.color.copy(paper).lerp(ash, k * 0.85)
-  }
-  const gun = glow(car, 0xffc35a, 1.25, 1.2, -0.7, 1.5, 1.5)
-  gun.visible = false
-  car.fire = (c) => {
-    gun.visible = c.flash > 0.03
-  }
-  car.flash = (f, dist, dead = false) => {
-    for (const wheel of wheels) wheel.rotation.x -= (Math.sign(wheel.position.x) * dist) / 0.415
-    lights.forEach(({ lamp, aura }, j) => {
-      const k = dead ? -0.08 : j ? 1 - f : f
-      lamp.material.color.setHex(j ? 0x157aff : 0xff1032).multiplyScalar(0.19 + 1.84 * k)
-      aura.material.opacity = Math.max(0, 0.13 + k * 1.56)
-    })
-  }
-  return car
-}
 export class CityView {
-  constructor() {
+  constructor(renderer) {
     this.scene = new T.Scene()
-    this.sky = sky(this.scene, {
-      id: 1,
-      sky: ['#181453', '#603dac', '#ff879e', '#8a528a'],
-      fog: 0x634786,
-      light: 0xffb8a2,
-    })
-    this.scene.fog.density = 0.0031
+    this.sky = sky(
+      this.scene,
+      {
+        id: 'city',
+        light: {
+          night: true,
+          sun: [35, 48],
+          color: 0x9fb2ee,
+          power: 0.24,
+          city: 0xff7d52,
+          cityGlow: 0.13,
+          haze: 2,
+          exposure: 1.35,
+          ambient: 1.2,
+          probe: 3.2,
+          bloom: 0.12,
+          saturation: 1.02,
+          contrast: 1.06,
+          hills: 0,
+        },
+      },
+      renderer,
+    )
     this.road = streetSurface(this.scene)
     this.wheel = layout(this.scene)
+    this.sky.probe(this.scene, V(3.8, 2.2, 190))
+    this.above = overhead(this.scene)
+    // Two moving lamps carry the red and blue of the nearest police car.
+    this.beacons = [0xff1a2e, 0x2a5cff].map((c) => {
+      const o = new T.PointLight(c, 0, 26, 1.6)
+      this.scene.add(o)
+      return o
+    })
     this.fx = new Effects(this.scene)
     this.recoil = new Recoil()
     this.people = new People(this.scene)
@@ -430,7 +365,8 @@ export class CityView {
     this.mine = cruiser()
     this.scene.add(this.mine)
     this.muzzle = glow(this.scene, 0xffc35a, 0, 0, 0, 1.5, 1.5)
-    const gold = basic(0xffdf22)
+    const gold = basic(0xffc21f)
+    gold.color.multiplyScalar(1.8)
     this.items = Array.from({ length: 5 }, () => {
       const o = group(this.scene)
       mesh(o, new T.OctahedronGeometry(1.51), gold)
@@ -444,12 +380,17 @@ export class CityView {
     this.heading = 0
     this.zoom = 0
     this.recoil.reset()
+    this.cut = true
   }
   draw(view, race, t, dt, mode, look) {
     const { player: p, handling: h } = race,
       car = view.car,
       cam = view.camera
     if (car.parent !== this.scene) this.scene.add(car)
+    if (!car.beam) headlights(this.scene, car)
+    car.beam.visible = true
+    if (this.cut) view.picture.cut()
+    this.cut = false
     car.position.set(p.x, 0.026 + lift(p), p.z)
     car.rotation.set(p.nod, -p.a + p.yaw, p.tilt, 'YXZ')
     car.update(p.v * dt, p.boost, p.brake, 0, p.roll, h)
@@ -486,7 +427,27 @@ export class CityView {
       o.position.set(item.x, 2 + 0.38 * Math.sin(t * 3), item.z)
       o.rotation.y = t * 2
     })
-    this.road(p, h, race.bots, t)
+    const units = this.road.update(p, h, race.bots, t)
+    this.beacons.forEach((o, i) => {
+      const n = units.find((n) => !n.b.wreck && n.d < 60)
+      o.intensity = n ? 60 * (i ? 1 - blink(t, n.i) : blink(t, n.i)) ** 2 : 0
+      if (n) o.position.set(n.b.x + (i ? 0.4 : -0.4), 2, n.b.z)
+    })
+    const bodies = [p.kind === 'cruiser' ? this.mine : car, ...units.map((n) => this.cops[n.i])].filter(
+      (o) => o?.visible && o.position.distanceTo(cam.position) < 45,
+    )
+    const from = race.foot || p
+    // The three street lamps nearest to the player.
+    const row = (v) => Math.round(v / STEP) * STEP,
+      lengthwise = Math.abs(from.x - row(from.x)) < Math.abs(from.z - row(from.z)),
+      k = Math.round((lengthwise ? from.z : from.x) / GAP - 0.5)
+    this.above(
+      [k - 1, k, k + 1].map((i) =>
+        lengthwise ? V(row(from.x), HANG, (i + 0.5) * GAP) : V((i + 0.5) * GAP, HANG, row(from.z)),
+      ),
+      250,
+    )
+    const spot = () => V(0, 0, -17).applyQuaternion(cam.quaternion).setY(0).add(cam.position).setY(0)
     this.fx.step(race, dt)
     this.commuters.draw(race)
     this.wheel.rotation.z = t * 0.082
@@ -494,8 +455,8 @@ export class CityView {
     if (race.foot) {
       this.people.follow(cam, race, mode === 1)
       this.heading = p.a
-      this.sky.position.copy(cam.position)
-      view.renderer.render(this.scene, cam)
+      view.mirror.lay(V(0, 0, 0), V(0, 1, 0))
+      view.show(this.scene, this.sky, dt, spot(), bodies, this.road, 34)
       return
     }
     const facing = course(p) - this.heading
@@ -531,7 +492,7 @@ export class CityView {
     cam.rotateZ(-p.roll * 0.034 - jolt.roll + jolt.rattle * 0.12)
     cam.fov = 57 - jolt.punch * 7 + this.zoom * 12 + Math.max(0, 1.15 - cam.aspect) * 24
     cam.updateProjectionMatrix()
-    this.sky.position.copy(cam.position)
-    view.renderer.render(this.scene, cam)
+    view.mirror.lay(V(0, 0, 0), V(0, 1, 0))
+    view.show(this.scene, this.sky, dt, spot(), bodies, this.road, 38)
   }
 }

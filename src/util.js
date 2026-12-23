@@ -99,12 +99,32 @@ export class Batch {
   box(m, pos, rot, w, h, d) {
     this.add(cube, m, pos, rot, V(w, h, d))
   }
-  finish() {
+  // Copies are kept in squares of the map, so only those in view are drawn.
+  finish(square = 200) {
     for (const [m, geos] of this.batches)
-      for (const [geo, arr] of geos) {
-        const obj = new T.InstancedMesh(geo, m, arr.length)
-        arr.forEach((x, i) => obj.setMatrixAt(i, x))
-        this.parent.add(obj)
+      for (const [geo, all] of geos) {
+        const cells = new Map()
+        for (const x of all) {
+          const k =
+            all.length < 24
+              ? ''
+              : Math.floor(x.elements[12] / square) + ',' + Math.floor(x.elements[14] / square)
+          if (!cells.has(k)) cells.set(k, [])
+          cells.get(k).push(x)
+        }
+        for (const arr of cells.values()) {
+          const obj = new T.InstancedMesh(geo, m, arr.length)
+          arr.forEach((x, i) => obj.setMatrixAt(i, x))
+          obj.castShadow = !m.isMeshBasicMaterial
+          obj.receiveShadow = !m.isMeshBasicMaterial
+          obj.matrixAutoUpdate = false
+          this.parent.add(obj)
+          // Plants far away can be left out on slower devices.
+          if (m.alphaTest) {
+            obj.computeBoundingSphere()
+            ;(this.parent.userData.plants ??= []).push(obj)
+          }
+        }
       }
     this.batches.clear()
   }

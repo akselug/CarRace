@@ -43,11 +43,11 @@ function stamp(t) {
   )
 }
 const colors = [
-  ['Kızıl', 0xff210e],
-  ['Sarı', 0xffbc05],
-  ['Turkuaz', 0x00c7f2],
-  ['Mor', 0x9d39ff],
-  ['Beyaz', 0xf4f4ff],
+  ['Kızıl', 0xc4140a],
+  ['Sarı', 0xe39a00],
+  ['Turkuaz', 0x0b6b7a],
+  ['Mor', 0x5b22b4],
+  ['Beyaz', 0xe4e7eb],
 ]
 const stick = { x: 0, z: 0 }
 let sense = clamp(memory.read('sense', 1) || 1, 0.3, 2.5),
@@ -164,7 +164,7 @@ function start(chasing = false, crew = null) {
     ? 'Harita için radara dokun'
     : 'Tab  •  Harita     E  •  Araçtan in     Fare  •  Nişan al, tıkla ateş et'
   if (chasing) {
-    cityView ??= new CityView()
+    cityView ??= new CityView(view.renderer)
     cityView.reset()
     race = new Chase(event)
   } else {
@@ -741,6 +741,11 @@ function controls() {
     // Escape hands the pointer back, which is also how players ask for the menu.
     if (!captured() && walking()) pause()
   })
+  $('lookPick').value = view.quality.choice
+  $('lookPick').onchange = (e) => {
+    view.quality.choose(e.target.value)
+    e.target.blur()
+  }
   $('senseRange').value = sense
   const showSense = () => ($('senseValue').textContent = sense.toFixed(2).replace('.', ','))
   showSense()

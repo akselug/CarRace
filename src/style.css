@@ -1255,6 +1255,7 @@ button:active {
   font: 800 clamp(13px, 1.2vw, 22px) Barlow;
   letter-spacing: 0.1em;
 }
+#look,
 #sense {
   display: flex;
   align-items: center;
@@ -1263,6 +1264,19 @@ button:active {
   margin: 0 0 1em;
   font: 800 clamp(11px, 0.92vw, 17px) Barlow;
   letter-spacing: 0.05em;
+}
+#look select {
+  padding: 0.45em 0.8em;
+  border: 1px solid #ffffff3d;
+  border-radius: 6px;
+  background: #0d1120;
+  color: #fff;
+  font: inherit;
+  /* Smaller text makes iPhones zoom into the page. */
+  font-size: max(16px, 1em);
+}
+#dialog:has(#resume[hidden]) #look {
+  display: none;
 }
 #sense input {
   accent-color: var(--sun);
@@ -1846,5 +1860,26 @@ button:active {
   }
   #padPanel {
     top: calc(var(--top) + 205px);
+  }
+}
+/* Sideways phones: the menu of the pause fits in two columns. */
+@media (max-height: 480px) and (orientation: landscape) {
+  #dialog .pop {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px 14px;
+    align-items: center;
+    width: min(80vw, 620px);
+    max-height: 100%;
+    overflow-y: auto;
+  }
+  #dialog .pop > * {
+    margin: 0;
+  }
+  #dialog .pop > :is(small, h2, #results, #look, #sense, #resume) {
+    grid-column: 1 / -1;
+  }
+  #dialog .pop > button {
+    width: 100%;
   }
 }

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { lit, basic } from './util.js'
-import { press, shadow } from './car.js'
+import { SALOON, saloonModel } from './body.js'
+import { SALOON_METAL, keep, lacquer, metalwork, press, shadow } from './car.js'
 import { lift } from './contact.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 
@@ -34,60 +35,86 @@ function variant(c) {
 // set for intact cars and one for each kind of crash damage.
 export class Commuters {
   constructor(scene) {
-    const block = (x, y, z, w, h, d, rx = 0) =>
-      new T.BoxGeometry(w, h, d, w > 1 ? 6 : 1, 2, d > 1.6 ? 14 : 1).rotateX(rx).translate(x, y, z)
-    const sides = (make) => [-1, 1].flatMap(make)
+    const model = saloonModel(false)
+    const paint = lacquer(0xffffff, 0.35)
+    metalwork(paint, SALOON_METAL)
     const materials = {
-      paint: lit(0xffffff, { roughness: 0.31, metalness: 0.28, side: T.DoubleSide }),
-      glass: lit(0x101830, { metalness: 0.6, roughness: 0.18 }),
-      dark: lit(0x121223),
-      head: basic(0xfff4cf),
+      paint,
+      glass: lit(0x050607, { roughness: 0.04 }),
+      dark: lit(0x08080a, { roughness: 0.75, side: T.DoubleSide }),
+      rim: lit(0x808287, { metalness: 0.9, roughness: 0.34 }),
+      head: basic(0xffffff),
       tail: basic(0xffffff),
       shadow,
     }
+    const wheels = (make) => [-1, 1].flatMap((s) => [SALOON.front, SALOON.rear].map((z) => make(s, z)))
+    const plain = (g) => {
+      g.deleteAttribute('uv')
+      return g
+    }
+    const R = SALOON.r
     const shapes = () => ({
-      paint: [
-        block(0, 0.67, 0, 2.06, 0.69, 4.74),
-        block(0, 1.57, 0.19, 1.72, 0.09, 2.12),
-        ...sides((s) => block(s * 0.892, 1.27, 0.22, 0.11, 0.59, 0.087)),
-      ],
-      glass: [
-        block(0, 1.25, 0.18, 1.79, 0.55, 2.13),
-        block(0, 1.25, -1.13, 1.72, 0.1, 0.8, -0.74),
-        block(0, 1.25, 1.5, 1.72, 0.1, 0.8, 0.74),
-      ],
-      dark: [
-        block(0, 0.36, 0, 2.085, 0.26, 4.81),
-        block(0, 0.71, -2.38, 1.12, 0.28, 0.04),
-        ...sides((s) =>
-          [-1.51, 1.49].map((z) =>
-            new T.CylinderGeometry(0.418, 0.418, 0.28, 12).rotateZ(Math.PI / 2).translate(0.928 * s, 0.42, z),
+      paint: model.paint.clone(),
+      glass: model.glass.clone(),
+      dark: mergeGeometries([
+        model.dark,
+        plain(new T.BoxGeometry(1.6, 0.06, 4.4).translate(0, 0.22, 0)),
+        ...wheels((s, z) =>
+          plain(new T.CylinderGeometry(R, R, 0.24, 18).rotateZ(Math.PI / 2).translate(0.84 * s, R, z)),
+        ),
+        ...wheels((s, z) =>
+          plain(
+            new T.CylinderGeometry(R + 0.045, R + 0.045, 0.02, 18)
+              .rotateZ(Math.PI / 2)
+              .translate(0.62 * s, R, z),
           ),
         ),
-      ],
-      head: sides((s) => block(s * 0.73, 0.81, -2.39, 0.5, 0.17, 0.055)),
-      tail: sides((s) => block(s * 0.737, 0.83, 2.39, 0.58, 0.15, 0.054)),
-      shadow: [new T.PlaneGeometry(3.4, 6.42).rotateX(-Math.PI / 2).translate(0, 0.041, 0)],
+        ...[-1, 1].map((s) => plain(new T.BoxGeometry(0.2, 0.12, 0.09).translate(1.03 * s, 1, -0.62))),
+      ]),
+      rim: mergeGeometries(
+        wheels((s, z) => {
+          const spokes = Array.from({ length: 5 }, (_, i) =>
+            plain(
+              new T.BoxGeometry(0.02, 0.2, 0.05)
+                .translate(0, 0.12, 0)
+                .rotateX((i * 2 * Math.PI) / 5)
+                .translate(0.965 * s, R, z),
+            ),
+          )
+          return mergeGeometries([
+            ...spokes,
+            plain(
+              new T.TorusGeometry(R * 0.68, 0.016, 5, 20).rotateY(Math.PI / 2).translate(0.962 * s, R, z),
+            ),
+          ])
+        }),
+      ),
+      head: model.head.clone(),
+      tail: model.tail.clone(),
+      shadow: plain(new T.PlaneGeometry(2.7, 5.7).rotateX(-Math.PI / 2).translate(0, 0.012, 0)),
     })
     this.sets = folds.map((dents) => {
       const set = {}
-      for (const [name, parts] of Object.entries(shapes())) {
-        const g = mergeGeometries(parts)
+      for (const [name, g] of Object.entries(shapes())) {
+        if (name === 'paint') keep(g)
         if (name !== 'shadow') {
           const base = g.attributes.position.array.slice()
           for (const dent of dents) press(g, base, dent)
         }
         const o = (set[name] = new T.InstancedMesh(g, materials[name], 66))
         o.frustumCulled = false
+        o.castShadow = name === 'paint' || name === 'glass' || name === 'dark'
+        o.receiveShadow = name !== 'shadow'
         scene.add(o)
       }
       return set
     })
-    this.colors = [0xecd035, 0xbed0dc, 0x4574ce, 0x43aca9, 0x8954af, 0xff7730].map((x) => new T.Color(x))
-    this.red = new T.Color(0xcf1930)
-    this.brake = new T.Color(0xff7652)
-    this.dead = new T.Color(0x220a12)
-    this.soot = new T.Color(0x1b1a20)
+    this.colors = [0xb98a10, 0xc3c8cc, 0x1c3f7c, 0x2d5f5c, 0x24262b, 0x9c2a14].map((x) => new T.Color(x))
+    this.red = new T.Color(1.6, 0.05, 0.03)
+    this.brake = new T.Color(8, 0.35, 0.18)
+    this.dead = new T.Color(0x0a0405)
+    this.soot = new T.Color(0x0c0c0e)
+    this.lamp = new T.Color(5, 4.8, 4.4)
     this.mixed = new T.Color()
     this.matrix = new T.Matrix4()
     this.turn = new T.Euler()
@@ -111,7 +138,7 @@ export class Commuters {
         this.mixed.copy(this.colors[c.paint]).lerp(this.soot, Math.min(0.8, c.wear * 0.85)),
       )
       set.tail.setColorAt(i, k === 2 ? this.dead : c.brake ? this.brake : this.red)
-      set.head.setColorAt(i, k === 1 ? this.dead : this.mixed.setHex(0xffffff))
+      set.head.setColorAt(i, k === 1 ? this.dead : this.lamp)
     }
     for (const [k, set] of this.sets.entries())
       for (const o of Object.values(set)) {

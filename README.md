@@ -16,6 +16,14 @@ Dokuz pistte beş bilgisayar rakibine karşı iki tur yarış. Renk seçimi ve h
 
 Kum, toprak ve kar pistlerinde bariyer yerine geniş bir yol kenarı ve ağaçlar var. Yoldan çıkınca araba yavaşlar ve zor döner.
 
+![Menüde Apex ve Sahil Hattı](preview.jpg)
+
+## Grafik ayarı
+
+Oyun grafik düzeyini cihaza göre seçer, görüntü takılırsa kendiliğinden düşürür. Elle seçmek için oyunu duraklat ve **Grafik** listesinden **Düşük**, **Orta**, **Yüksek** veya **En iyi** seç. Seçimin tarayıcıda saklanır.
+
+Gölgeler ve ıslak yoldaki gerçek yansımalar **Orta** düzeyden itibaren açılır. Pil azsa veya telefon ısınıyorsa **Düşük** seç.
+
 ## Telefonda oynamak
 
 1. Bilgisayarda `npm run phone` çalıştır. Node.js 22 ve ilk seferde `npm ci` gerekir.
