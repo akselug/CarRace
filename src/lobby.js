@@ -21,7 +21,10 @@ export class Lobby {
     }
     $('codeIn').maxLength = SIZE
     $('codeIn').oninput = () => ($('codeIn').value = tidyCode($('codeIn').value))
-    $('codeIn').onkeydown = (e) => e.key === 'Enter' && this.join()
+    // The braces matter: a handler that returns false cancels the key.
+    $('codeIn').onkeydown = (e) => {
+      if (e.key === 'Enter') this.join()
+    }
     click('openRoom', () => this.connect((r) => r.open(game.track())))
     click('joinRoom', () => this.join())
     click('roomBack', () => this.leave())

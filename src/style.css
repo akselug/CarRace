@@ -1661,7 +1661,7 @@ button:active {
   display: none;
 }
 @media (pointer: coarse), (max-width: 760px) {
-  .chasing:not(.walking) #gun {
+  :is(.chasing:not(.walking), .editing) #gun {
     display: block;
     position: absolute;
     z-index: 2;
@@ -1681,7 +1681,7 @@ button:active {
   }
 }
 @media (max-aspect-ratio: 95/100) and (max-width: 760px) {
-  .chasing:not(.walking) #gun {
+  :is(.chasing:not(.walking), .editing) #gun {
     right: calc(4vw + 1px);
     top: calc(var(--top) + 130px);
   }
@@ -1692,7 +1692,7 @@ button:active {
     top: var(--top);
     right: calc(4vw + 104px);
   }
-  .chasing:not(.walking) #gun {
+  :is(.chasing:not(.walking), .editing) #gun {
     top: calc(var(--top) + 46px);
     right: calc(4vw + 134px);
   }
@@ -1712,4 +1712,124 @@ button:active {
 }
 #unstick[hidden] {
   display: none;
+}
+/* Steering by turning the phone, and arranging the buttons. */
+#hud.tilting #touch div:first-child {
+  visibility: hidden;
+}
+#barHint {
+  position: fixed;
+  z-index: 50;
+  left: 50%;
+  top: calc(var(--top) + 58px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 88vw;
+  padding: 0.8em 1.1em;
+  text-align: center;
+  background: #0d0f22ed;
+  border: 1px solid var(--sun);
+  border-radius: 6px;
+  pointer-events: none;
+}
+#barHint b {
+  color: var(--sun);
+}
+#hud:not(.pedal) #gasBtn,
+#hud:not(.editing) #padPanel {
+  display: none;
+}
+#hud.editing > :not(#touch, #gun, #padPanel) {
+  display: none !important;
+}
+#hud.editing {
+  background: #080a20ba;
+  touch-action: none;
+}
+#hud.editing #gun {
+  display: block !important;
+}
+#hud.editing #touch {
+  display: flex !important;
+}
+#hud.editing :is(#touch button, #gun) {
+  visibility: visible;
+  outline: 2px dashed #ffffffb0;
+  outline-offset: 3px;
+}
+#hud.editing .held {
+  outline-color: var(--sun);
+}
+#padPanel {
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: var(--top);
+  transform: translateX(-50%);
+  width: min(88vw, 400px);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  text-align: center;
+}
+#padPanel strong,
+#padPanel label,
+#padPanel #padGas,
+#padPanel .tiltBtn {
+  grid-column: 1 / -1;
+}
+#padPanel label {
+  display: flex;
+  align-items: center;
+  gap: 1em;
+  font-size: 13px;
+}
+#padPanel input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  accent-color: var(--sun);
+}
+#padPanel button {
+  min-height: 44px;
+  font: 800 13px Barlow;
+  color: white;
+  background: #15152ce0;
+  border: 1px solid #ffffff8a;
+  border-radius: 4px;
+}
+#padPanel button[aria-pressed='true'] {
+  color: var(--ice);
+  border-color: var(--ice);
+}
+#padPanel #padDone {
+  color: #191731;
+  background: var(--sun);
+  border-color: var(--sun);
+}
+@media (max-height: 600px) and (orientation: landscape) {
+  #padPanel {
+    width: min(44vw, 440px);
+    gap: 5px;
+  }
+  #padPanel #padGas,
+  #padPanel .tiltBtn {
+    grid-column: auto;
+  }
+  #padPanel button {
+    min-height: 38px;
+  }
+}
+/* Upright there is room for six buttons only when they are a little smaller,
+   and the panel starts below the fire button. */
+@media (max-aspect-ratio: 95/100) and (max-width: 760px) {
+  #hud.pedal #touch button {
+    width: 14vw;
+  }
+  #hud.pedal #touch div {
+    gap: 1vw;
+  }
+  #padPanel {
+    top: calc(var(--top) + 205px);
+  }
 }

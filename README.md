@@ -114,7 +114,7 @@ Direksiyondayken fareyle nişan alıp sol tıkla ateş edebilirsin. Yalnızca kl
 | F / M | Tam ekran veya ses ayarı |
 | Menüde ←, → ve Enter | Pist seç ve yarışa başla |
 
-Telefonda gaz otomatik. Soldaki oklarla yön ver. Sağdaki düğmelerle fren, drift ve nitroyu kontrol et. Şehir haritası için radara dokun. Arkaya bakmak için ayna simgesini basılı tut.
+Telefonda gaz otomatik. Soldaki oklarla yön ver ya da telefonu direksiyon gibi çevir. Bunu ana menüdeki direksiyon simgesinden veya duraklatınca çıkan **Kontrolleri Ayarla** düğmesinden seçersin. Aynı ekranda düğmeleri sürükleyip yerleştirebilir, boyutlarını değiştirebilir ve gazı kendi düğmesine alabilirsin. Telefonla yön verirken ekran dönmez. Tarayıcı hareket sensörü için izin sorarsa onayla. Bu özellik yalnızca https adresinde çalışır, `npm run phone` adresinde çalışmayabilir. Sağdaki düğmelerle fren, drift ve nitroyu kontrol et. Şehir haritası için radara dokun. Arkaya bakmak için ayna simgesini basılı tut.
 
 Standart oyun kumandasında sol çubukla yön ver, sağ tetikle hızlan, sol tetikle fren yap. Xbox düzeninde X drift, A nitro tuşudur. Menüler için fareyi veya klavyeyi kullan.
 
@@ -160,6 +160,7 @@ Three.js sahneyi çizer. Araç geometrisi, pistler, kaplamalar ve sesler kodla o
 | `src/steal.js` | Araba çalma, sürücüyle çekişme, araç türleri |
 | `src/street.js`, `src/people.js` | Yaya hareketi, nişan, siper, iğne ve karakter animasyonu |
 | `src/room.js`, `src/lobby.js`, `src/online.js`, `src/clock.js` | Odalar, oda ekranı, konumların paylaşılması, ortak zaman |
+| `src/tilt.js`, `src/pad.js` | Telefonu çevirerek yön verme, dokunmatik düğmelerin yerleşimi |
 | `src/layout.js`, `src/city.js`, `src/radar.js` | Şehir planı, üç boyutlu şehir, harita |
 
 Node.js 22 ile `npm ci` çalıştır. `npm run build` tüm JavaScript, CSS, yazı tipleri ve üçüncü taraf lisanslarını tek bir `index.html` dosyasında birleştirir. İstersen `npm start` ile Python 3 üzerinden yerel bir sunucu başlatabilirsin.

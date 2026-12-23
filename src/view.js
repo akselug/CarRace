@@ -1,3 +1,4 @@
+import { page } from './tilt.js'
 import { Effects } from './effects.js'
 import * as T from 'three'
 import { V, Batch, clamp, damp, texture } from './util.js'
@@ -67,11 +68,9 @@ export class View {
     addEventListener('resize', () => this.resize())
   }
   resize() {
-    this.camera.aspect = innerWidth / innerHeight
-    this.renderer.setPixelRatio(
-      Math.min(devicePixelRatio, 1.6, Math.sqrt(2400000 / (innerWidth * innerHeight))),
-    )
-    this.renderer.setSize(innerWidth, innerHeight, false)
+    this.camera.aspect = page.w / page.h
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.6, Math.sqrt(2400000 / (page.w * page.h))))
+    this.renderer.setSize(page.w, page.h, false)
     this.camera.updateProjectionMatrix()
     if (this.scene) this.renderer.render(this.car?.parent ?? this.scene, this.camera)
   }
@@ -121,19 +120,19 @@ export class View {
       ? T.MathUtils.radToDeg(2 * Math.atan(0.465 / aspect))
       : T.MathUtils.radToDeg(2 * Math.atan(0.63 / Math.min(2.08, aspect)))
     cam.setViewOffset(
-      innerWidth,
-      innerHeight,
-      portrait ? 0 : -innerWidth * 0.136,
-      portrait ? -0.035 * innerHeight : -innerHeight * (aspect > 1.97 ? 0.074 : 0.119),
-      innerWidth,
-      innerHeight,
+      page.w,
+      page.h,
+      portrait ? 0 : -page.w * 0.136,
+      portrait ? -0.035 * page.h : -page.h * (aspect > 1.97 ? 0.074 : 0.119),
+      page.w,
+      page.h,
     )
     cam.lookAt(target.add(V(0, 0.726, 0)))
     this.draw(t)
   }
   reset() {
     this.camera.clearViewOffset()
-    this.camera.aspect = innerWidth / innerHeight
+    this.camera.aspect = page.w / page.h
     this.facing = null
     this.kick = 0
     this.fx.root.visible = true
@@ -156,7 +155,7 @@ export class View {
     const v = this.tr.point(b.d, b.x, b.air + 1.75).project(this.camera)
     return v.z > 1 || !this.others[b.slot].visible
       ? null
-      : { x: ((v.x + 1) * innerWidth) / 2, y: ((1 - v.y) * innerHeight) / 2, near: v.z }
+      : { x: ((v.x + 1) * page.w) / 2, y: ((1 - v.y) * page.h) / 2, near: v.z }
   }
   race(race, t, dt, mode) {
     const { player: p, bots, handling: h } = race,

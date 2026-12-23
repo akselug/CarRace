@@ -11,6 +11,9 @@ import { clamp, random } from './util.js'
 import { HEAL, RELOAD } from './street.js'
 import { advance } from './clock.js'
 import { Lobby } from './lobby.js'
+import { Tilt, page } from './tilt.js'
+import { Pad } from './pad.js'
+let buttons
 let lobby
 
 const $ = (id) => document.getElementById(id)
@@ -79,6 +82,7 @@ let state = 'menu',
   mode = 0
 let paint = clamp(Math.trunc(memory.read('paint')) || 0, 0, 4),
   touch = matchMedia('(pointer:coarse)').matches
+const tilt = new Tilt(touch && !!memory.read('tilt'))
 const audio = new AudioEngine(!!memory.read('sound', 1))
 function soundIcon() {
   $('soundBtn')
@@ -171,6 +175,7 @@ function start(chasing = false, crew = null) {
     )
   }
   $('restart').hidden = !!crew
+  buttons.stop()
   $('gather').hidden = !crew?.host
   $('home').textContent = crew ? 'ODADAN ÇIK' : 'ANA MENÜ'
   countdown = 3
@@ -224,6 +229,7 @@ function pause() {
     $('results').innerHTML = '<p>' + help + '</p>'
     $('roam').hidden = !race.chase || race.free
     $('resume').hidden = false
+    $('setPad').hidden = !touch
     $('hud').hidden = true
     $('dialog').hidden = document.querySelector('.tools').hidden = false
   }
@@ -272,7 +278,7 @@ function chaseResult() {
     ['En iyi puan', best],
   ]
   $('results').innerHTML = items.map(([a, b]) => '<div>' + a + '<b>' + b + '</b></div>').join('')
-  $('resume').hidden = true
+  $('resume').hidden = $('setPad').hidden = true
   $('roam').hidden = false
   $('hud').hidden = true
   $('dialog').hidden = document.querySelector('.tools').hidden = false
@@ -297,7 +303,7 @@ function totalled() {
     ['Sıralama', race.rank + ' / 6'],
   ]
   $('results').innerHTML = items.map(([a, b]) => '<div>' + a + '<b>' + b + '</b></div>').join('')
-  $('resume').hidden = $('hud').hidden = true
+  $('resume').hidden = $('setPad').hidden = $('hud').hidden = true
   $('dialog').hidden = document.querySelector('.tools').hidden = false
 }
 function finish() {
@@ -319,7 +325,7 @@ function finish() {
   ]
   $('results').innerHTML = items.map(([a, b]) => '<div>' + a + '<b>' + b + '</b></div>').join('')
   if (race.crew) ranking()
-  $('resume').hidden = true
+  $('resume').hidden = $('setPad').hidden = true
   $('hud').hidden = true
   $('dialog').hidden = document.querySelector('.tools').hidden = false
 }
@@ -445,7 +451,59 @@ function vehicle() {
     else release()
   }
 }
+// Steer with the arrows or by turning the phone.
+function showTilt(text) {
+  for (const b of document.querySelectorAll('.tiltBtn')) {
+    b.setAttribute('aria-pressed', String(tilt.on))
+    b.textContent = text || (tilt.on ? 'DİREKSİYON: TELEFONU ÇEVİR' : 'DİREKSİYON: OKLAR')
+  }
+}
+// Phones in a browser tab lose space to the toolbar. Said once per visit.
+function barHint() {
+  if (
+    !touch ||
+    window.top !== window ||
+    navigator.standalone ||
+    matchMedia('(display-mode: standalone)').matches
+  )
+    return
+  $('barHint').innerHTML = document.fullscreenEnabled
+    ? 'Daha büyük ekran için sağ üstteki <b>tam ekran</b> düğmesine dokun'
+    : 'Daha büyük ekran için adres çubuğundaki menüden <b>Araç Çubuğunu Gizle</b>’ye dokun'
+  $('barHint').hidden = false
+  setTimeout(() => ($('barHint').hidden = true), 3000)
+}
+// Arrange the phone buttons, from the menu or from the pause screen.
+function arrange() {
+  const from = $('menu').hidden ? 'dialog' : 'menu'
+  $(from).hidden = document.querySelector('.tools').hidden = true
+  buttons.back = () => ($(from).hidden = document.querySelector('.tools').hidden = false)
+  buttons.edit()
+}
 function controls() {
+  buttons = new Pad({
+    load: () => {
+      try {
+        return localStorage.getItem('ar1.pad')
+      } catch {}
+    },
+    save: (text) => memory.save('pad', text),
+    closed() {
+      $('hud').hidden = true
+      buttons.back()
+    },
+  })
+  $('padBtn').hidden = !touch
+  showTilt()
+  for (const b of document.querySelectorAll('.tiltBtn'))
+    b.onclick = async (e) => {
+      e.stopPropagation()
+      b.blur()
+      const works = await tilt.toggle()
+      memory.save('tilt', Number(tilt.on))
+      showTilt(works ? '' : 'HAREKET SENSÖRÜNE İZİN YOK')
+      if (!works) setTimeout(showTilt, 2500)
+    }
   soundIcon()
   if (!document.fullscreenEnabled) $('fullBtn').hidden = true
   // iPhone shows a magnifier and text selection on a long press. Cancelling the
@@ -506,6 +564,8 @@ function controls() {
     next: () => newCourse(track.id + 1),
     soundBtn: toggleSound,
     fullBtn: fullScreen,
+    padBtn: arrange,
+    setPad: arrange,
     start: () => start(),
     chase: () => start(true),
     roam,
@@ -627,7 +687,8 @@ function controls() {
   }
   hud.onpointermove = (e) => {
     if (e.pointerType === 'mouse' || !walking() || swipe?.id !== e.pointerId) return
-    race.street.turn((e.clientX - swipe.x) * 0.0072, -(e.clientY - swipe.y) * 0.005)
+    const [dx, dy] = page.step(e.clientX - swipe.x, e.clientY - swipe.y)
+    race.street.turn(dx * 0.0072, -dy * 0.005)
     swipe.x = e.clientX
     swipe.y = e.clientY
   }
@@ -674,8 +735,7 @@ function controls() {
   const moveStick = (e) => {
     if (!joy.hasPointerCapture(e.pointerId)) return
     const b = joy.getBoundingClientRect()
-    const x = e.clientX - b.left - b.width * 0.5,
-      z = e.clientY - b.top - b.height * 0.5
+    const [x, z] = page.step(e.clientX - b.left - b.width * 0.5, e.clientY - b.top - b.height * 0.5)
     const size = Math.max(b.width * 0.31, Math.hypot(x, z))
     stick.x = x / size
     stick.z = -z / size
@@ -749,8 +809,8 @@ function getInput() {
   return {
     fire: !!race?.chase && (click || down('KeyX') || button(1) > 0.4),
     ray: race?.chase && click && pointer ? sightLine() : null,
-    turn: +down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft') || analog,
-    gas: touch || down('KeyW', 'ArrowUp') || button(7),
+    turn: +down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft') || analog || (tilt.live ? tilt.turn : 0),
+    gas: (touch && !buttons.layout.gas) || down('KeyW', 'ArrowUp') || button(7),
     brake: down('KeyS', 'ArrowDown') || button(6),
     drift: down('Space') || button(2) > 0.4,
     boost: down('ShiftLeft', 'ShiftRight') || button(0) > 0.4,
@@ -792,6 +852,7 @@ function hud(dt, t) {
   const p = race.player
   const drive = race.handling
   $('hud').classList.toggle('walking', !!race.foot)
+  $('hud').classList.toggle('tilting', tilt.live)
   $('vehicle').hidden = !race.chase || countdown > 0 || race.wrecked
   $('combat').hidden = !race.foot
   if (race.chase) {
@@ -952,8 +1013,7 @@ function hud(dt, t) {
     for (const b of race.bots) dot(b.d, b.human ? css(b.paint) : '#ff405c', b.human ? 12 : 9)
     dot(p.d, '#ffed22', 15)
   }
-  const w = innerWidth,
-    h = innerHeight
+  const { w, h } = page
   if (fx.canvas.width !== w || fx.canvas.height !== h) {
     fx.canvas.width = w
     fx.canvas.height = h
@@ -1034,6 +1094,7 @@ function frame(now) {
   const t = now * 0.001,
     dt = clamp(t - last, 0, 0.1)
   last = t
+  tilt.hold(state === 'run' || state === 'ready' || state === 'atlas')
   const input = state === 'run' || state === 'ready' ? getInput() : {}
   if (state === 'menu') {
     if (t - prevDraw > 0.038) {
@@ -1107,6 +1168,7 @@ try {
     save: memory.save,
   })
   background()
+  barHint()
   requestAnimationFrame(frame)
 } catch (e) {
   $('error').hidden = false

@@ -23,7 +23,7 @@ const pick = (names) => names.filter((n) => !wanted.length || wanted.includes(n)
 const codes = await Promise.all(
   pick(['handling', 'contact', 'courses', 'chase', 'street', 'steal', 'online']).map(run),
 )
-const queue = pick(['city', 'smoke', 'room', 'finish'])
+const queue = pick(['city', 'smoke', 'room', 'phone', 'finish'])
 const worker = async () => {
   while (queue.length) codes.push(await run(queue.shift()))
 }
