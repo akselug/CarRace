@@ -176,7 +176,6 @@ float ridge(float a,float k,float o){
   return r;
 }`
 
-const skies = new Map()
 // Everything about the light of a place. sun is [compass degrees, height in
 // degrees], light its colour and strength.
 export function sky(scene, track, renderer, fine = true) {
@@ -186,8 +185,10 @@ export function sky(scene, track, renderer, fine = true) {
   const sun = V(Math.sin(a) * Math.cos(h), Math.sin(h), -Math.cos(a) * Math.cos(h))
   const city = new T.Color(L.city ?? 0).multiplyScalar(L.cityGlow ?? 0.12)
   const tint = new T.Color(L.tint ?? 0xffffff)
-  let held = skies.get(track.id)
-  if (!held) {
+  // Render targets belong to the scene that uses them. A cached course
+  // must never evict the sky still being used by the open world.
+  const held = {}
+  function bakeSky(fine) {
     const target = new T.WebGLRenderTarget(fine ? 3072 : 2048, fine ? 768 : 512, {
       type: T.HalfFloatType,
       depthBuffer: false,
@@ -216,18 +217,11 @@ export function sky(scene, track, renderer, fine = true) {
     renderer.setRenderTarget(null)
     quad.material.dispose()
     quad.dispose()
-    held = { target }
-    // Keep a few: the menu flips through the courses.
-    if (skies.size > 2) {
-      const [id, old] = skies.entries().next().value
-      old.target.dispose()
-      old.env.dispose()
-      skies.delete(id)
-    }
-    skies.set(track.id, held)
+    held.target = target
   }
+  bakeSky(fine)
   // The colour of the air at the horizon, read back from the finished sky.
-  if (!held.fog) {
+  {
     const px = new Uint16Array(4),
       w = held.target.width,
       half = T.DataUtils.fromHalfFloat
@@ -294,7 +288,7 @@ export function sky(scene, track, renderer, fine = true) {
   const dome = mesh(scene, new T.SphereGeometry(1900, 48, 32), material(false))
   dome.renderOrder = -99
   dome.frustumCulled = false
-  if (!held.env) {
+  function environment() {
     const room = new T.Scene()
     mesh(room, new T.SphereGeometry(100, 32, 24), material(true))
     const maker = new T.PMREMGenerator(renderer)
@@ -302,9 +296,10 @@ export function sky(scene, track, renderer, fine = true) {
     room.children[0].geometry.dispose()
     room.children[0].material.dispose()
     maker.dispose()
+    scene.environment = held.env.texture
+    scene.environmentIntensity = L.ambient ?? 1
   }
-  scene.environment = held.env.texture
-  scene.environmentIntensity = L.ambient ?? 1
+  environment()
   scene.fog = new T.FogExp2(0, (L.haze ?? 1) * 0.00125)
   scene.fog.color.copy(air)
   const lamp = new T.DirectionalLight(L.color, L.power)
@@ -327,8 +322,7 @@ export function sky(scene, track, renderer, fine = true) {
     dome.position.copy(camera.position)
     if (s.mapSize.x !== size) {
       s.mapSize.set(size, size)
-      s.map?.dispose()
-      s.map = null
+      dome.releaseShadow()
     }
     if (reach !== wide) {
       reach = wide
@@ -355,15 +349,34 @@ export function sky(scene, track, renderer, fine = true) {
     hazeGlow.set([g.r, g.g, g.b])
   }
   // At night the city itself lights the cars: photograph it from one spot.
-  let own
+  let probeAt
   dome.probe = (place, at) => {
+    probeAt = at
     const maker = new T.PMREMGenerator(renderer)
     const shot = maker.fromScene(place, 0.008, 0.4, 900, { size: 256, position: at })
     maker.dispose()
-    own?.dispose()
-    own = shot
+    held.env.dispose()
+    held.env = shot
     scene.environment = shot.texture
     scene.environmentIntensity = L.probe ?? 1.3
+  }
+  dome.releaseShadow = () => {
+    s.map?.dispose()
+    s.map = null
+  }
+  dome.release = () => {
+    dome.releaseShadow()
+    held.target.dispose()
+    held.env.dispose()
+    scene.environment = null
+  }
+  // Three can upload ordinary textures again, but images rendered on
+  // the GPU have to be drawn again after losing the context.
+  dome.restore = () => {
+    bakeSky(false)
+    dome.material.uniforms.sky.value = held.target.texture
+    environment()
+    if (probeAt) dome.probe(scene, probeAt)
   }
   dome.sun = sun
   dome.lamp = lamp

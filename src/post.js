@@ -35,6 +35,15 @@ export class Picture {
   constructor(renderer, tier) {
     this.renderer = renderer
     this.scale = 1
+    // MAX_SAMPLES alone does not guarantee multisampling for HDR colour
+    // plus a 24-bit depth attachment. Only use a count supported by both.
+    const gl = renderer.getContext()
+    const counts = (format) => gl.getInternalformatParameter(gl.RENDERBUFFER, format, gl.SAMPLES) ?? []
+    const color = counts(gl.RGBA16F),
+      depth = counts(gl.DEPTH_COMPONENT24)
+    this.samples = [4, 2].find((n) => color.includes(n) && depth.includes(n)) ?? 0
+    this.sampleBudget = matchMedia('(pointer: coarse)').matches ? 0.75e6 : 1.75e6
+    this.maxSize = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), renderer.capabilities.maxTextureSize)
     this.size = new T.Vector2()
     this.look = { exposure: 1, warmth: new T.Vector3(1, 1, 1), saturation: 1, contrast: 1, bloom: 0.09 }
     this.before = new T.Matrix4()
@@ -86,13 +95,18 @@ export class Picture {
     this.sums = Array.from({ length: 5 }, () => target())
     this.setTier(tier)
   }
+  release() {
+    for (const target of [this.shot, ...this.levels, ...this.sums]) target.dispose()
+    for (const quad of [this.bright, this.down, this.up, this.final]) {
+      quad.material.dispose()
+      quad.dispose()
+    }
+  }
   setTier(tier) {
     this.tier = tier
-    const { samples, taps } = tiers[tier]
-    this.depthOf = taps > 0
+    const { taps } = tiers[tier]
     this.shot?.dispose()
-    this.shot?.depthTexture.dispose()
-    this.shot = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples })
+    this.shot = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType })
     this.shot.depthTexture = new T.DepthTexture(4, 4, T.UnsignedIntType)
     this.final?.material.dispose()
     this.final?.dispose()
@@ -174,13 +188,21 @@ export class Picture {
     this.fit()
   }
   fit(w = this.w, h = this.h) {
-    if (!w) return
+    if (!w || !h) return
     this.w = w
     this.h = h
-    const { pixels } = tiers[this.tier]
-    const ratio = Math.min(devicePixelRatio, 2, Math.sqrt(pixels / (w * h))) * this.scale
-    this.renderer.setPixelRatio(ratio)
-    this.renderer.setSize(w, h, false)
+    const { pixels, samples } = tiers[this.tier]
+    const ratio =
+      Math.min(devicePixelRatio, 2, Math.sqrt(pixels / (w * h)), this.maxSize / Math.max(w, h)) * this.scale
+    // A separate 4x HDR colour/depth buffer at 3.2 MP costs about 150 MB.
+    // Keep native resolution and skip that buffer for larger pictures.
+    const displayPixels = w * h * Math.min(devicePixelRatio, 2) ** 2
+    const count = displayPixels > this.sampleBudget ? 0 : Math.min(samples, this.samples)
+    if (this.shot.samples !== count) {
+      this.shot.dispose()
+      this.shot.samples = count
+    }
+    this.renderer.setDrawingBufferSize(w, h, ratio)
     this.renderer.getDrawingBufferSize(this.size)
     this.shot.setSize(this.size.x, this.size.y)
     this.levels.forEach((t, i) =>

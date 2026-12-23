@@ -79,6 +79,19 @@ export function overhead(scene, n = 3) {
       if (spots[i]) o.position.copy(spots[i])
     })
 }
+function releaseScene(scene) {
+  const resources = new Set()
+  scene.traverse((o) => {
+    if (o.isInstancedMesh || o.isLight) o.dispose()
+    if (o.geometry) resources.add(o.geometry)
+    for (const m of [o.material].flat())
+      if (m) {
+        resources.add(m)
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap']) if (m[k]) resources.add(m[k])
+      }
+  })
+  resources.forEach((o) => o.dispose())
+}
 export class View {
   constructor() {
     this.renderer = new T.WebGLRenderer({
@@ -100,7 +113,21 @@ export class View {
     this.recoil = new Recoil()
     addEventListener('resize', () => this.resize())
   }
+  // Release listeners with the old context before Three installs its new
+  // resource tables. The scene objects and the game itself stay in memory.
+  loseContext(city) {
+    this.lost = true
+    this.picture.release()
+    this.mirror.target.dispose()
+    this.dome?.release()
+    if (this.scene) releaseScene(this.scene)
+    if (city) {
+      city.sky.release()
+      releaseScene(city.scene)
+    }
+  }
   resize() {
+    if (this.lost || !page.w || !page.h) return
     this.camera.aspect = page.w / page.h
     this.camera.updateProjectionMatrix()
     this.picture.fit(page.w, page.h)
@@ -112,6 +139,7 @@ export class View {
     picture.scale = scale
     if (picture.tier !== tier) {
       picture.setTier(tier)
+      if (!tiers[tier].mirror) this.mirror.target.dispose()
       const on = tiers[tier].shadow > 0
       if (renderer.shadowMap.enabled !== on) {
         renderer.shadowMap.enabled = on
@@ -125,6 +153,8 @@ export class View {
   // Every picture of the game is taken here. cars are the moving bodies near
   // the camera, the one it follows first.
   show(scene, dome, dt, focus, cars = [], road = null, reach = 46) {
+    if (this.lost || this.renderer.getContext().isContextLost()) return
+    if (this.shown && this.shown[1] !== dome) this.shown[1].releaseShadow()
     this.shown = [scene, dome, 0, focus, cars, road, reach]
     const { picture, camera, renderer } = this,
       { shadow, mirror, plants } = tiers[picture.tier]
@@ -134,9 +164,10 @@ export class View {
     }
     camera.updateMatrixWorld()
     renderer.info.reset()
+    if (road?.reflect) road.reflect(mirror ? this.mirror : null)
+    if (!scene.environment) dome.restore()
     dome.follow(camera, focus, shadow || 512, reach)
     if (road?.reflect && mirror) {
-      road.reflect(this.mirror)
       this.mirror.take(renderer, scene, camera, picture.size, mirror, road)
     }
     picture.look = dome.look
@@ -146,19 +177,10 @@ export class View {
   load(track) {
     this.above = null
     if (this.scene) {
+      this.dome.release()
       this.car.removeFromParent()
       this.others.forEach((o) => o.removeFromParent())
-      const resources = new Set()
-      this.scene.traverse((o) => {
-        if (o.isInstancedMesh || o.isLight) o.dispose()
-        if (o.geometry) resources.add(o.geometry)
-        for (const m of [o.material].flat())
-          if (m) {
-            resources.add(m)
-            for (const k of ['map', 'normalMap', 'roughnessMap', 'emissiveMap']) if (m[k]) resources.add(m[k])
-          }
-      })
-      resources.forEach((o) => o.dispose())
+      releaseScene(this.scene)
     }
     const scene = (this.scene = new T.Scene())
     this.tr = track

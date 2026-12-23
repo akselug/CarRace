@@ -15,6 +15,7 @@ export const HEAL = 3
 export const FALL = 0.6
 const LIE = 2
 const MAGAZINE = 12
+const LOW = 0.55
 
 // Transform the segment into the car's local frame. Returns how far along the
 // segment the body starts, or null when the line misses it.
@@ -81,13 +82,20 @@ export class Street {
   // A standing person sees and shoots over cars. Someone crouched behind one
   // is hidden by the bodywork. Buildings always block.
   sheltered(from, who) {
-    if (who.crouch < 0.55) return null
+    if (who.crouch < LOW) return null
     return this.vehicles.find((c) => blocked(from, who, c) && distance(c, who) < 4.2) || null
   }
   get covered() {
     const p = this.r.foot
-    if (!p || p.crouch < 0.55) return false
-    return this.vehicles.some((c) => Math.abs(c.v) < 3 && blocked(p, p, c, 0.95))
+    if (!p || p.crouch < LOW) return false
+    const cars = this.vehicles.filter((c) => Math.abs(c.v) < 3 && blocked(p, p, c, 0.95))
+    // A car at our back does nothing against an officer in front.
+    return (
+      cars.length > 0 &&
+      this.officers.every(
+        (o) => distance(o, p) > 45 || !this.clear(o, p) || cars.some((c) => blocked(o, p, c)),
+      )
+    )
   }
   open(p) {
     return (
@@ -224,7 +232,9 @@ export class Street {
     while (d > 0.48 && !this.clear(p, at(d), 0.13)) d -= 0.15
     const spot = at(d)
     // Look over a car rather than through it.
-    const over = this.vehicles.some((c) => blocked(p, spot, c, 0.25))
+    const over = this.vehicles.some(
+      (c) => blocked(p, spot, c, 0.25) || (p.crouching && blocked(p, p, c, 0.95)),
+    )
     p.rise = over ? 1 : 0
     return {
       ...spot,
@@ -232,31 +242,61 @@ export class Street {
       d,
     }
   }
-  // Crouch. Next to a car this runs to the side facing away from the police.
+  // Try both ways around the bumpers. A straight line to the far door
+  // would leave the player running into the exposed side of the car.
   cover() {
     const p = this.r.foot
-    if (!p) return
+    if (!p || this.theft.jack) return
     p.crouching = !p.crouching
     p.goal = null
+    p.peek = 0
     if (!p.crouching) return
-    const threat = [...this.officers].sort((a, b) => distance(a, p) - distance(b, p))[0] || offset(p, 0, 30)
-    let best = 5.4
-    for (const c of this.vehicles) {
+    const threats = this.officers.filter((o) => distance(o, p) < 50 && this.clear(o, p))
+    if (!threats.length)
+      threats.push(...this.r.police.active.filter((c) => distance(c, p) < 48 && this.clear(c, p)))
+    if (!threats.length) threats.push(offset(p, 0, 30))
+    const cars = this.vehicles.filter((c) => distance(c, p) < 11)
+    const passable = (a, b) => this.clear(a, b, 0.38) && !cars.some((c) => blocked(a, b, c, 0.34))
+    let best = -Infinity
+    for (const c of cars) {
       if (Math.abs(c.v) > 2 || distance(c, p) > 7.5) continue
       const frame = { x: c.x, z: c.z, a: c.a - c.yaw }
-      for (const [right, ahead] of [
-        [1.46, 1.2],
-        [1.46, -1.2],
-        [-1.46, 1.2],
-        [-1.46, -1.2],
-        [0, 2.86],
-        [0, -2.86],
-      ]) {
-        const spot = offset(frame, right, ahead)
-        const d = distance(spot, p)
-        if (d < best && this.open(spot) && this.clear(p, spot, 0.2) && blocked(threat, spot, c)) {
-          best = d
-          p.goal = { ...spot, time: 1.5 }
+      const corners = [
+        [1, 1],
+        [1, -1],
+        [-1, -1],
+        [-1, 1],
+      ].map(([x, z]) => offset(frame, 1.56 * x, 2.92 * z))
+      const routes = [{ end: p, path: [], length: 0 }]
+      for (const [i, a] of corners.entries()) {
+        if (!this.open(a) || !passable(p, a)) continue
+        const d = distance(p, a)
+        routes.push({ end: a, path: [a], length: d })
+        for (const b of [corners[(i + 1) % 4], corners[(i + 3) % 4]]) {
+          if (this.open(b) && passable(a, b))
+            routes.push({ end: b, path: [a, b], length: d + distance(a, b) })
+        }
+      }
+      for (const side of [-1, 1]) {
+        const spots = [-1.35, 0, 1.35].map((z) => offset(frame, side * 1.5, z))
+        spots.push(offset(frame, 0, side * 2.86))
+        for (const spot of spots) {
+          if (distance(p, spot) > 5.4 || !this.open(spot)) continue
+          // Prefer stopping more lines of fire, then a solid hit on the
+          // bodywork over a grazing one, then a shorter approach.
+          let protection = 0
+          for (const o of threats) {
+            if (!this.clear(o, spot) || blocked(o, spot, c, -0.28)) protection += 14
+            else if (blocked(o, spot, c)) protection += 12
+          }
+          if (!protection) continue
+          for (const { end, path, length } of routes) {
+            const d = length + distance(end, spot)
+            const score = protection - d
+            if (d > 9.5 || score <= best || !passable(end, spot)) continue
+            best = score
+            p.goal = { path: [...path, spot], time: 2 }
+          }
         }
       }
     }
@@ -277,9 +317,8 @@ export class Street {
       z = input.walk || 0
     // Rise to shoot, then drop back behind the bodywork.
     p.peek = Math.max(0, p.peek - dt)
-    if (!this.heal && (input.fire || input.aim || input.lock)) p.peek = 0.42
     if (input.sprint && z > 0 && !p.goal) p.crouching = false
-    p.crouch = damp(p.crouch, p.crouching && !p.peek ? 1 : 0, 13, dt)
+    p.crouch = damp(p.crouch, p.crouching ? (p.peek ? 0.18 : 1) : 0, 21, dt)
     p.lift = damp(p.lift, p.rise, 9, dt)
     p.zoom = damp(p.zoom, input.aim || input.lock ? 1 : 0, 11, dt)
     const dx = Math.sin(p.a),
@@ -287,12 +326,14 @@ export class Street {
     let vx, vz
     if (x || z) p.goal = null
     if (p.goal) {
-      const d = distance(p, p.goal)
-      const speed = Math.min(6.4, d * 9)
-      vx = ((p.goal.x - p.x) / Math.max(d, 0.01)) * speed
-      vz = ((p.goal.z - p.z) / Math.max(d, 0.01)) * speed
+      const next = p.goal.path[0]
+      const d = distance(p, next)
+      const speed = Math.min(6.4, d / dt)
+      vx = ((next.x - p.x) / Math.max(d, 0.01)) * speed
+      vz = ((next.z - p.z) / Math.max(d, 0.01)) * speed
       p.goal.time -= dt
-      if (d < 0.12 || p.goal.time < 0) p.goal = null
+      if (d < 0.07) p.goal.path.shift()
+      if (!p.goal.path.length || p.goal.time < 0) p.goal = null
     } else {
       const pace = p.crouching ? 2.7 : this.heal ? 3 : input.sprint && !input.fire && !input.aim ? 8.7 : 5.1
       const speed = pace / Math.max(1, Math.hypot(x, z))
@@ -326,7 +367,13 @@ export class Street {
   }
   shot(a, to, enemy) {
     a.flash = 0.095
-    this.shots.push({ from: offset(a, 0.19, 0.82), y: 1.49 - 0.5 * (a.crouch || 0), to, enemy, life: 0.1 })
+    this.shots.push({
+      from: offset(a, 0.19, 0.82),
+      y: a.peek ? 1.49 : 1.49 - 0.5 * (a.crouch || 0),
+      to,
+      enemy,
+      life: 0.1,
+    })
     this.r.emit(enemy ? 'returnFire' : 'shot')
   }
   wound(amount, fist = false) {
@@ -560,7 +607,7 @@ export class Street {
         r.emit('ricochet')
         continue
       }
-      const low = p.crouch > 0.55 ? 0.6 : 1
+      const low = p.crouch >= LOW ? 0.6 : 1
       const hit = this.rng() < clamp(0.93 - dist * 0.011 - p.v * 0.055, 0.18, 0.9) * low
       const miss = offset(p, o.flank * 1.8, 0.6)
       this.shot(o, hit ? { x: p.x, z: p.z, y: 1.2 - 0.5 * p.crouch } : { ...miss, y: 1.3 }, true)
@@ -593,7 +640,10 @@ export class Street {
     this.target = line.officer
     if (input.reload) this.startReload()
     if (input.fire && !this.cool && !this.reload && !this.heal && this.hp > 0 && this.rounds > 0) {
-      this.cool = 0.18
+      // Only a round leaving the barrel exposes us. Even with the trigger
+      // held, leave enough time to duck between shots.
+      if (p.crouching) p.peek = 0.105
+      this.cool = p.crouching ? 0.32 : 0.18
       this.rounds--
       this.shot(p, line.to, false)
       this.strike(line)

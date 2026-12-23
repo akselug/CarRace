@@ -409,6 +409,9 @@ small {
   font-size: clamp(24px, 2.7vw, 60px);
   letter-spacing: 0.02em;
 }
+#error {
+  z-index: 1000;
+}
 #dialog,
 #error {
   display: grid;
@@ -1254,6 +1257,10 @@ button:active {
   padding: 0.35em 0.9em;
   font: 800 clamp(13px, 1.2vw, 22px) Barlow;
   letter-spacing: 0.1em;
+}
+#coverTag.exposed {
+  background: #784215e6;
+  border-color: #ffc46a;
 }
 #look,
 #sense {

@@ -164,7 +164,7 @@ function start(chasing = false, crew = null) {
     ? 'Harita için radara dokun'
     : 'Tab  •  Harita     E  •  Araçtan in     Fare  •  Nişan al, tıkla ateş et'
   if (chasing) {
-    cityView ??= new CityView(view.renderer)
+    cityView ??= new CityView(view.renderer, view.quality.tier > 1)
     cityView.reset()
     race = new Chase(event)
   } else {
@@ -210,6 +210,7 @@ function pause() {
   } else if (state === 'ready' || state === 'run') {
     clearInput()
     state = 'paused'
+    $('lookPick').value = view.quality.current
     release()
     $('sense').hidden = !race.chase || touch
     $('subtitle').textContent = race.chase ? 'AÇIK DÜNYA' : track.name
@@ -613,6 +614,7 @@ function controls() {
   }
   $('rear').onlostpointercapture = () => keys.delete('KeyR')
   addEventListener('keydown', (e) => {
+    if (view.lost) return
     const k = e.code
     if (e.metaKey || e.ctrlKey || e.altKey || e.target.matches?.('input:not([type=range])')) return
     if (lobby?.open) {
@@ -940,9 +942,20 @@ function hud(dt, t) {
             : ''
       $('aim').style.setProperty('--load', busy)
       $('aim').style.setProperty('--gap', 6 + Math.min(6, race.foot.v * 0.7) - race.foot.zoom * 3 + 'px')
-      $('coverTag').hidden = race.foot.crouch < 0.5
-      const tag = s.covered ? 'SİPERDESİN' : 'EĞİLDİN'
-      if ($('coverTag').textContent !== tag) $('coverTag').textContent = tag
+      const tag = $('coverTag')
+      tag.hidden = !race.foot.crouching
+      if (!tag.hidden) {
+        const safe = s.covered
+        const label = safe
+          ? 'SİPERDESİN'
+          : race.foot.goal
+            ? 'SİPERE GEÇİYORSUN'
+            : race.foot.crouch < 0.55
+              ? 'AÇIKTASIN'
+              : 'EĞİLDİN'
+        tag.classList.toggle('exposed', !safe)
+        if (tag.textContent !== label) tag.textContent = label
+      }
     }
   }
   meter(
@@ -1161,8 +1174,30 @@ function background() {
     }
   } catch {}
 }
+// A lost context can take seconds to come back. Keep the simulation and
+// pause screen, and let Three rebuild its renderer before drawing again.
+function graphicsRecovery() {
+  const canvas = view.renderer.domElement
+  canvas.addEventListener('webglcontextlost', (event) => {
+    event.preventDefault()
+    view.loseContext(cityView)
+    if (state === 'ready' || state === 'run') pause()
+    $('error').textContent = 'Görüntü kesildi. Grafikler yeniden yükleniyor…'
+    $('error').hidden = false
+  })
+  canvas.addEventListener('webglcontextrestored', () => {
+    view.quality.recover()
+    $('lookPick').value = view.quality.current
+    view.lost = false
+    view.resize()
+    $('error').hidden = true
+    if (state === 'paused')
+      $('subtitle').textContent = 'Görüntü geri geldi. Grafikler geçici olarak düşürüldü.'
+  })
+}
 try {
   view = new View()
+  graphicsRecovery()
   controls()
   newCourse(0)
   lobby = new Lobby({

@@ -29,10 +29,11 @@ function streetSurface(scene) {
     mirror = { value: null },
     mirrorView = { value: new T.Matrix4() }
   m.reflect = (picture) => {
-    mirror.value = picture.texture
-    mirrorView.value = picture.matrix
-    if (!m.defines.MIRROR) {
-      m.defines.MIRROR = 1
+    mirror.value = picture?.texture ?? null
+    if (picture) mirrorView.value = picture.matrix
+    if (!!m.defines.MIRROR !== !!picture) {
+      if (picture) m.defines.MIRROR = 1
+      else delete m.defines.MIRROR
       m.needsUpdate = true
     }
   }
@@ -320,7 +321,7 @@ function layout(scene) {
   return wheel
 }
 export class CityView {
-  constructor(renderer) {
+  constructor(renderer, fine) {
     this.scene = new T.Scene()
     this.sky = sky(
       this.scene,
@@ -344,6 +345,7 @@ export class CityView {
         },
       },
       renderer,
+      fine,
     )
     this.road = streetSurface(this.scene)
     this.wheel = layout(this.scene)

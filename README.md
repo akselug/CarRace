@@ -20,7 +20,9 @@ Kum, toprak ve kar pistlerinde bariyer yerine geniş bir yol kenarı ve ağaçla
 
 ## Grafik ayarı
 
-Oyun grafik düzeyini cihaza göre seçer, görüntü takılırsa kendiliğinden düşürür. Elle seçmek için oyunu duraklat ve **Grafik** listesinden **Düşük**, **Orta**, **Yüksek** veya **En iyi** seç. Seçimin tarayıcıda saklanır.
+Oyun grafik düzeyini cihaza göre seçer, görüntü takılırsa kendiliğinden düşürür. Elle seçmek için oyunu duraklat ve **Grafik** listesinden **Düşük**, **Orta**, **Yüksek** veya **En iyi** seç. Seçimin tarayıcıda saklanır. Oyun uzun süre çok yavaşlarsa elle seçtiğin düzeyi de o oturum için düşürebilir.
+
+Tarayıcı 3B görüntüyü kaybederse tek oyunculu oyun duraklar. Görüntü geri geldiğinde **Devam Et** ile düşük grafik ayarında kaldığın yerden oynayabilirsin. Çevrim içi yarışın süresi işlemeye devam eder.
 
 Gölgeler ve ıslak yoldaki gerçek yansımalar **Orta** düzeyden itibaren açılır. Pil azsa veya telefon ısınıyorsa **Düşük** seç.
 
@@ -94,7 +96,8 @@ Direksiyondayken fareyle nişan alıp sol tıkla ateş edebilirsin. Yalnızca kl
 
 - WASD ile yürü, Shift ile koş. Fareyle bak. Mermi her zaman ekranın ortasındaki nişangahın gösterdiği yere gider. Fare hassasiyetini duraklatma ekranından ayarla.
 - Sol tık veya Boşluk ile ateş et. Sağ tık yakınlaştırır. Şarjörde 12 mermi var. R ile veya boşalınca 1,5 saniyede değişir.
-- C ile eğil. Yakında araba varsa karakter polisin görmediği tarafına geçer. Siperdeyken gelen mermileri araba karşılar. Ateş edince kalkar, sonra yeniden eğilirsin.
+- C ile eğil. Karakter yakındaki arabanın en çok koruma sağlayan tarafına geçer. Yeşil **SİPERDESİN** yazısı kaybolursa polis yandan ateş edebilir. Hareket ederek yerini değiştirebilirsin.
+- Nişan alırken ve Q ile hedefe kilitlenirken eğik kalırsın. Ateş ettiğinde kısa süre doğrulup otomatik olarak tekrar eğilirsin. Ateşi basılı tutarsan atışların arasında da eğilirsin. Ayağa kalkmak için tekrar C’ye bas veya koş.
 - H ile kendine iğne yap. Üç saniye sürer ve canını tamamen doldurur. Bu sırada ateş edemezsin. Üç iğneyle başlarsın.
 - Vurduğun polis yere düşer ve iki saniye sonra kaybolur.
 - Q’yu basılı tutunca bakışın görüşündeki polise doğru yumuşakça döner.

@@ -30,10 +30,14 @@ export class Quality {
     const wanted = names.indexOf(this.choice) - 1
     this.at = steps.findIndex(([tier]) => tier === (wanted < 0 ? this.start : wanted))
     ;[this.tier, this.scale] = steps[this.at]
+    this.slow = 0
     this.times = []
     this.settle = 1.5
     this.locked = this.choice !== 'auto'
     this.before = 0
+  }
+  get current() {
+    return this.choice === 'auto' ? 'auto' : names[this.tier + 1]
   }
   choose(name) {
     this.choice = names.includes(name) ? name : 'auto'
@@ -46,15 +50,30 @@ export class Quality {
   move(by) {
     this.at += by
     ;[this.tier, this.scale] = steps[this.at]
+    this.slow = 0
     this.times = []
     this.settle = 0.8
     this.apply(this.tier, this.scale)
   }
+  recover() {
+    // Safe for this session only. Keep the player's saved preference.
+    this.before = 0
+    this.move(steps.length - 1 - this.at)
+  }
   tick(dt) {
     // Longer gaps are a hidden tab, not a slow picture.
-    if (this.locked || dt <= 0 || dt > 0.7) return
+    if (dt <= 0 || dt > 0.7) return
     // The first frames after a change also compile shaders.
     if ((this.settle -= dt) > 0) return
+    // Respect manual choices at normal frame rates. Under sustained
+    // overload, shed a tier while there is still time to free its buffers.
+    this.slow = dt > 0.055 ? this.slow + 1 : Math.max(0, this.slow - 2)
+    if (this.slow >= 20 && this.tier > 0) {
+      this.before = 0
+      this.move(steps.findIndex(([tier]) => tier < this.tier) - this.at)
+      return
+    }
+    if (this.locked) return
     this.times.push(dt)
     if (this.times.length < 50) return
     const mid = this.times.sort((a, b) => a - b)[25]

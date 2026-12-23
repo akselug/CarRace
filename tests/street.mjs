@@ -178,6 +178,62 @@ const open = siege(false),
   hidden = siege(true)
 assert.ok(hidden === 100 && open < 60, 'cover works: ' + hidden + ' against ' + open)
 
+// The two officers start behind the driver's left and right shoulders.
+// Take the front of the car, even if C is pressed before they get out.
+{
+  const r = new Chase()
+  r.traffic.cars.length = 0
+  r.street.toggle()
+  const s = r.street,
+    p = r.foot
+  s.cover()
+  run(r, 1.2, { aim: true, lock: true }, () => assert.ok(s.open(p)))
+  assert.ok(!p.goal && s.officers.length >= 2 && s.covered)
+  assert.ok(p.z < r.player.z - 2.7 && p.zoom > 0.9 && p.crouch > 0.95)
+  run(r, 0.08, { fire: true, aim: true, lock: true })
+  assert.ok(s.rounds === 11 && !s.covered && p.crouch < 0.55)
+  run(r, 0.21, { aim: true, lock: true })
+  assert.ok(p.crouching && p.crouch > 0.95 && s.covered)
+  s.startReload()
+  run(r, 0.6, { fire: true, lock: true }, () => assert.ok(s.covered))
+  assert.equal(s.rounds, 11)
+  Object.assign(s.officers[0], { x: p.x, z: p.z - 7 })
+  assert.ok(!s.covered, 'no green cover indicator when flanked')
+  s.cover()
+  run(r, 0.2)
+  assert.ok(!p.crouching && p.crouch < 0.05)
+}
+// Even holding the trigger returns to cover between shots. A sprint cancels it.
+{
+  const r = walk(),
+    s = r.street
+  s.cover()
+  run(r, 1)
+  let dips = 0,
+    wasUp = false
+  run(r, 1, { fire: true }, () => {
+    if (r.foot.crouch < 0.55) wasUp = true
+    if (wasUp && r.foot.crouch > 0.9) {
+      dips++
+      wasUp = false
+    }
+  })
+  assert.ok(dips >= 3 && s.rounds <= 9)
+  run(r, 0.3, { walk: 1, sprint: true })
+  assert.ok(!r.foot.crouching && r.foot.crouch < 0.05)
+}
+// Manual movement takes over immediately, even on the long route around a car.
+{
+  const r = walk(),
+    s = r.street,
+    p = r.foot
+  officer(r, -14, 0)
+  s.cover()
+  assert.ok(p.goal.path.length >= 3)
+  run(r, 0.1, { strafe: -1 })
+  assert.ok(!p.goal && p.crouching)
+}
+
 // A shot officer falls over, lies there for two seconds and is gone.
 {
   const events = []

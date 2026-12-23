@@ -93,10 +93,11 @@ function tarmac(tr) {
   // A wet road shows the picture taken from below.
   if (wet)
     m.reflect = (picture) => {
-      mirror.value = picture.texture
-      mirrorView.value = picture.matrix
-      if (!m.defines.MIRROR) {
-        m.defines.MIRROR = 1
+      mirror.value = picture?.texture ?? null
+      if (picture) mirrorView.value = picture.matrix
+      if (!!m.defines.MIRROR !== !!picture) {
+        if (picture) m.defines.MIRROR = 1
+        else delete m.defines.MIRROR
         m.needsUpdate = true
       }
     }
