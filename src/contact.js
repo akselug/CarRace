@@ -9,6 +9,8 @@ const WIDE = 1.07,
 const TURN = 0.56
 // Bodywork against bodywork.
 const RUB = 0.38
+// The fastest a blow from behind may turn the player's car, in radians/second.
+const TAIL = 2.5
 // Longest physics step, see clock.js.
 const STEP = 1 / 120
 
@@ -16,7 +18,8 @@ const STEP = 1 / 120
 // travel and a is measured from the road. In the city a is the compass heading.
 // yaw is the mesh's extra Y rotation. mass is relative to the player's car.
 // adrift is 1 after a blow that broke the tyres loose and falls to 0 when they
-// grip again. nod and tilt rock the body on its springs.
+// grip again. steady counts down while the player's car catches itself after a
+// blow from behind. nod and tilt rock the body on its springs.
 export function motion(mass = 1) {
   return {
     spin: 0,
@@ -31,6 +34,7 @@ export function motion(mass = 1) {
     dents: [],
     adrift: 0,
     snap: 0,
+    steady: 0,
     nod: 0,
     nodding: 0,
     tilt: 0,
@@ -97,13 +101,21 @@ export function loosen(c) {
   c.adrift = 1
 }
 // A push on the rear quarter takes the tail away much sooner than the same
-// push on a door. At speed the car then swaps ends unless the driver catches it.
+// push on a door. At speed the car then swaps ends.
 function yielding(c, forward, lateral) {
   if (c.rail) return
+  // The player should feel a blow from behind, not lose the car to it. The tail
+  // steps out, then the tyres bite again. Blows to the nose and doors are as before.
+  if (c.driver && forward < -0.9) {
+    c.spin = clamp(c.spin, -TAIL, TAIL)
+    c.steady = 1.1
+    if (Math.abs(c.spin) > 0.9 || Math.abs(c.kick) > 6.5) loosen(c)
+    return
+  }
   const turning = Math.abs(c.spin)
   const quarter = forward < -1.1 && Math.abs(lateral) > 0.7 && c.v > 13
   if (quarter && turning > 0.5) {
-    if (!c.adrift) c.spin = Math.sign(c.spin) * Math.max(turning, c.driver ? 1.5 : 2.3)
+    if (!c.adrift) c.spin = Math.sign(c.spin) * Math.max(turning, 2.3)
     loosen(c)
     c.snap = 0.35
   } else if (turning > 1.2 || Math.abs(c.kick) > 6.5) loosen(c)
@@ -115,7 +127,8 @@ function slither(c, dt, counter, grip) {
   // Rolling forwards at a small angle the rear tyres pull the car straight.
   // Past that angle they have lost it and only friction stops the spin.
   c.snap = Math.max(0, c.snap - dt * (1 + counter * 3))
-  if (c.v > 3 && Math.abs(slip) < 0.5 && !c.snap)
+  const steady = c.steady > 0
+  if (c.v > 3 && Math.abs(slip) < (steady ? 1 : 0.5) && !c.snap)
     c.spin += slip * (c.driver ? 22 : 13) * grip * Math.min(1, speed / 14) * dt
   const drag =
     (((c.snap ? 0.6 : 2.6) + (c.driver ? 2.4 : 0) + counter * 7) * grip +
@@ -125,7 +138,7 @@ function slither(c, dt, counter, grip) {
   const scrub = Math.min(Math.abs(c.kick) * 5, 15 * grip) * dt
   c.kick -= clamp(c.kick, -scrub, scrub)
   const calm = Math.abs(c.spin) < 0.7 && Math.abs(c.kick) < 2.6
-  c.adrift = Math.max(0, c.adrift - dt * (calm ? 5 : 0.22))
+  c.adrift = Math.max(0, c.adrift - dt * (calm ? 5 : steady ? 0.8 : 0.22))
 }
 function rock(c, dt) {
   c.nodding -= (c.nod * 150 + c.nodding * 8) * dt
@@ -150,6 +163,7 @@ export const lift = (c) => Math.abs(Math.sin(c.nod || 0)) * 1.5 + Math.abs(Math.
 export function recover(c, dt, steer = 0, free = false, grip = 1) {
   c.grace = Math.max(0, c.grace - dt)
   if (!c.grace) c.struck = null
+  c.steady = Math.max(0, c.steady - dt)
   rock(c, dt)
   c.swing *= Math.exp(-5.4 * dt)
   if (free && c.adrift) {

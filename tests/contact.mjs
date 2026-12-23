@@ -184,6 +184,34 @@ assert.ok(shove({ v: 33 }, { x: 1.3, z: -9, v: 16 }).turned > 0.25, 'one corner 
 assert.ok(shove({ v: 22 }, { x: -1.7, z: -8, a: Math.PI / 2 }).turned < -1.2, 'a hit rear wheel spins it')
 const nudge = shove({ v: 34, a: 0.1 }, { x: 2.5, z: -4.3, v: 32 }, { gas: true, turn: 0.35 })
 assert.ok(Math.abs(nudge.turned) > 0.6, 'a push on the rear quarter takes the tail away')
+// A blow from behind shakes the player, but the car stays in the player's hands.
+for (const [name, v, faster, x, z, a] of [
+  ['corner', 45, 25, 1.3, 5.3, 0],
+  ['quarter', 45, 12, 2.8, 4, -0.3],
+  ['quarter at speed', 65, 12, 2.8, 4, -0.3],
+])
+  for (const side of [-1, 1]) {
+    const city = new Chase()
+    city.roam()
+    city.traffic.cars.length = 1
+    const p = city.player,
+      c = city.traffic.cars[0]
+    Object.assign(p, { x: 0, z: 200, a: 0, v })
+    Object.assign(c, { mass: 1.35, x: side * x, z: 200 + z, a: side * a, v: v + faster, loose: 0.001 })
+    let most = 0,
+      late = 0,
+      struck = false
+    for (let i = 0; i < 200; i++) {
+      const body = Math.atan2(Math.sin(p.a - p.yaw), Math.cos(p.a - p.yaw))
+      // The driver needs a quarter of a second to react.
+      city.step(dt, { gas: true, turn: i < 30 ? 0 : Math.max(-1, Math.min(1, -body * 2.5)) })
+      struck ||= !!p.struck
+      most = Math.max(most, Math.abs(body))
+      if (i > 170) late = Math.max(late, Math.abs(p.yaw))
+    }
+    assert.ok(struck && most > 0.17, name + ' is felt: ' + most.toFixed(2))
+    assert.ok(most < 0.75 && late < 0.25, name + ' is caught: ' + most.toFixed(2) + ' ' + late.toFixed(2))
+  }
 // Doors that rub cost the faster car speed and drag the slower one along.
 {
   const p = car({ v: 40, kick: 4 }),
